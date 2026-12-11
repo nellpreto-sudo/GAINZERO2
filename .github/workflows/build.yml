@@ -25,7 +25,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Configure Windows
         if: runner.os == 'Windows'
@@ -45,7 +45,7 @@ jobs:
         run: cmake --build build --config Release --target GainZero2_VST3 --parallel 2
 
       - name: Upload VST3
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: GainZero2-${{ matrix.name }}
           path: build/GainZero2_artefacts/Release/VST3/GainZero2.vst3
