@@ -10,7 +10,7 @@ GainZero2 is a transparent JUCE 8 VST3 peak-reference and gain-staging assistant
 - **Individual Focus:** view one selected element with a large meter, target, deviation and target-hit indicator.
 - **Reference Groups 1–16:** separate unrelated mixes inside the same DAW process.
 - **Peak Hold:** every element and the local stereo meter retain the highest measured peak since the last reset. Fast changes and silent blocks do not make the numeric readouts jump down.
-- **One-click reset:** **RESET PICOS** clears peak holds across all modes and Reference Groups for all GainZero2 instances in the same DAW process.
+- **One-click reset:** **RESET PICOS** clears peak holds for the currently selected mode and Reference Group across all GainZero2 instances in that group. Other Reference Groups and modes stay untouched.
 - **Solo-safe display:** if a track stops receiving audio because another track is soloed, its last measured peak and target stay visible (dimmed as held data) instead of disappearing or being replaced with silence. A track that has never produced a measurable signal cannot show a previous peak.
 - **Target-hit lights:** pulsing green status lights turn on when the held element peak is within ±1.0 dB of its calculated target.
 - **Resizable editor:** 3:2 aspect ratio, default size 1080 × 720 (75%), minimum 900 × 600 and maximum 1800 × 1200. Use the UI SIZE menu or drag the plugin window edge in a host that supports VST3 editor resizing.
@@ -60,7 +60,7 @@ These are GainZero2 starting values for initial balancing. **They are not repres
 1. Play the mix so each channel records its peak.
 2. Switch tracks to Solo as needed. Previously measured channels remain visible while their input is silent or excluded by Solo.
 3. The green pulsing lamp means the held peak is within ±1.0 dB of the target.
-4. Click **RESET PICOS** once to clear the held readings and start a fresh measurement pass. The reset applies to all GainZero2 instances in the same DAW process.
+4. Click **RESET PICOS** once to clear the held readings for the selected mode and Reference Group and start a fresh measurement pass. Other groups are not affected.
 
 Peak Hold shows the highest peak captured since reset, not a continuously falling instantaneous meter. The green target indicator therefore evaluates the retained peak against the target.
 
@@ -109,7 +109,7 @@ The GitHub Actions workflow builds and tests Windows x64 and macOS universal VST
 ## Engineering notes
 
 - \`processBlock\` does not allocate, take locks, perform file I/O, or log.
-- Inter-instance peak communication and peak-hold resets use atomics and are local to the DAW process.
+- Inter-instance peak communication and group-scoped peak-hold resets use atomics and are local to the DAW process.
 - The UI polls at 30 Hz; audio processing does not wait for the UI.
 - Model tests cover target calculations, dBFS conversion, mode isolation, peak maximum retention, silence handling and one-click reset.
 - A successful CI build confirms compilation and automated model tests. It does not replace a DAW-host compatibility check.

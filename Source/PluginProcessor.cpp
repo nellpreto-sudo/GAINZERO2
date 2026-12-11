@@ -85,8 +85,15 @@ void GainZero2AudioProcessor::prepareToPlay(double, int)
     inputPeakHold.store(0.0f, std::memory_order_relaxed);
     leftPeakHold.store(0.0f, std::memory_order_relaxed);
     rightPeakHold.store(0.0f, std::memory_order_relaxed);
+    const auto initialMode = static_cast<int>(readParameter(parameters, modeId));
+    const auto initialGroup = static_cast<std::uint32_t>(
+        juce::jlimit(1, 16, juce::roundToInt(
+            readParameter(parameters, groupId))) - 1);
+    const auto initialRegistryMode = initialMode == static_cast<int>(Mode::ManualIntelligent)
+        ? gainzero::RegistryMode::Manual : gainzero::RegistryMode::Sidechain;
     inputHoldGeneration.store(
-        gainzero::ReferenceBus::instance().getHoldGeneration(),
+        gainzero::ReferenceBus::instance().getHoldGeneration(
+            initialRegistryMode, initialGroup),
         std::memory_order_relaxed);
     inputSequence.store(0, std::memory_order_relaxed);
     referencePeak.store(0.0f, std::memory_order_relaxed);
@@ -133,8 +140,22 @@ void GainZero2AudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
             : left;
     }
 
+    const auto selectedMode = static_cast<int>(readParameter(parameters, modeId));
+    const auto selectedElement = juce::jlimit(
+        0, static_cast<int>(gainzero::elementCount) - 1,
+        juce::roundToInt(readParameter(parameters, elementId)));
+
+    const auto group = static_cast<std::uint32_t>(
+        juce::jlimit(1, 16, juce::roundToInt(
+            readParameter(parameters, groupId))) - 1);
+
+    const auto selectedRegistryMode =
+        selectedMode == static_cast<int>(Mode::ManualIntelligent)
+            ? gainzero::RegistryMode::Manual : gainzero::RegistryMode::Sidechain;
+
     auto& registry = gainzero::ReferenceBus::instance();
-    const auto holdGeneration = registry.getHoldGeneration();
+    const auto holdGeneration = registry.getHoldGeneration(
+        selectedRegistryMode, group);
     if (inputHoldGeneration.load(std::memory_order_relaxed) != holdGeneration)
     {
         inputPeakHold.store(0.0f, std::memory_order_relaxed);
@@ -150,15 +171,6 @@ void GainZero2AudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
         updateAtomicPeakHold(rightPeakHold, right);
         inputSequence.fetch_add(1, std::memory_order_release);
     }
-
-    const auto selectedMode = static_cast<int>(readParameter(parameters, modeId));
-    const auto selectedElement = juce::jlimit(
-        0, static_cast<int>(gainzero::elementCount) - 1,
-        juce::roundToInt(readParameter(parameters, elementId)));
-
-    const auto group = static_cast<std::uint32_t>(
-        juce::jlimit(1, 16, juce::roundToInt(
-            readParameter(parameters, groupId))) - 1);
 
     const auto elementIndex = static_cast<std::size_t>(selectedElement);
 

@@ -32,9 +32,6 @@ struct PeakSnapshot
     bool available = false;
 };
 
-// Process-local, lock-free peak-hold registry shared by plugin instances.
-// A peak remains visible until the user resets the hold. Silent buffers do
-// not erase useful readings, which is important when tracks are soloed/muted.
 class ReferenceBus
 {
 public:
@@ -44,14 +41,21 @@ public:
         return bus;
     }
 
-    void resetPeakHolds() noexcept
+    void resetPeakHolds(RegistryMode mode, std::uint32_t group) noexcept
     {
-        holdGeneration.fetch_add(1, std::memory_order_acq_rel);
+        if (validGroup(mode, group))
+            holdGenerations[modeIndex(mode)][group].fetch_add(
+                1, std::memory_order_acq_rel);
     }
 
-    std::uint32_t getHoldGeneration() const noexcept
+    std::uint32_t getHoldGeneration(RegistryMode mode,
+                                    std::uint32_t group) const noexcept
     {
-        return holdGeneration.load(std::memory_order_acquire);
+        if (!validGroup(mode, group))
+            return 0;
+
+        return holdGenerations[modeIndex(mode)][group].load(
+            std::memory_order_acquire);
     }
 
     void publishElementPeak(RegistryMode mode, std::uint32_t group,
@@ -61,7 +65,7 @@ public:
             return;
 
         publishHeldPeak(elementPeaks[modeIndex(mode)][group][element],
-                        linearPeak);
+                        linearPeak, getHoldGeneration(mode, group));
     }
 
     PeakSnapshot readElementPeak(RegistryMode mode, std::uint32_t group,
@@ -70,18 +74,22 @@ public:
         if (!validAddress(mode, group, element))
             return {};
 
-        return readHeldPeak(elementPeaks[modeIndex(mode)][group][element]);
+        const auto generation = getHoldGeneration(mode, group);
+        const auto snapshot = readHeldPeak(
+            elementPeaks[modeIndex(mode)][group][element], generation);
+
+        return generation == getHoldGeneration(mode, group)
+            ? snapshot : PeakSnapshot {};
     }
 
-    // Sidechain references are held independently for every element because
-    // each strip may receive a separately routed Kick bus.
     void publishSidechainReference(std::uint32_t group, std::size_t element,
                                    float linearPeak) noexcept
     {
         if (!validAddress(RegistryMode::Sidechain, group, element))
             return;
 
-        publishHeldPeak(sidechainReferences[group][element], linearPeak);
+        publishHeldPeak(sidechainReferences[group][element], linearPeak,
+            getHoldGeneration(RegistryMode::Sidechain, group));
     }
 
     PeakSnapshot readSidechainReference(std::uint32_t group,
@@ -90,7 +98,11 @@ public:
         if (!validAddress(RegistryMode::Sidechain, group, element))
             return {};
 
-        return readHeldPeak(sidechainReferences[group][element]);
+        const auto generation = getHoldGeneration(RegistryMode::Sidechain, group);
+        const auto snapshot = readHeldPeak(sidechainReferences[group][element],
+                                            generation);
+        return generation == getHoldGeneration(RegistryMode::Sidechain, group)
+            ? snapshot : PeakSnapshot {};
     }
 
 private:
@@ -106,12 +118,15 @@ private:
         return static_cast<std::size_t>(mode);
     }
 
+    static bool validGroup(RegistryMode mode, std::uint32_t group) noexcept
+    {
+        return modeIndex(mode) < 2 && group < referenceGroupCount;
+    }
+
     static bool validAddress(RegistryMode mode, std::uint32_t group,
                              std::size_t element) noexcept
     {
-        return modeIndex(mode) < 2
-            && group < referenceGroupCount
-            && element < registryElementCount;
+        return validGroup(mode, group) && element < registryElementCount;
     }
 
     static float sanitisePeak(float value) noexcept
@@ -122,18 +137,14 @@ private:
         return value > 1000000.0f ? 1000000.0f : value;
     }
 
-    void publishHeldPeak(AtomicPeak& slot, float rawPeak) noexcept
+    static void publishHeldPeak(AtomicPeak& slot, float rawPeak,
+                                std::uint32_t generation) noexcept
     {
         const auto value = sanitisePeak(rawPeak);
-
-        // Ignore silence and near-silence; do not overwrite the last useful
-        // peak when a track is muted, solo-excluded or between audio events.
         if (value < minimumHeldPeak)
             return;
 
-        const auto generation = holdGeneration.load(std::memory_order_acquire);
         const auto slotGeneration = slot.generation.load(std::memory_order_acquire);
-
         if (slotGeneration != generation)
         {
             slot.peak.store(value, std::memory_order_relaxed);
@@ -154,9 +165,9 @@ private:
         slot.sequence.fetch_add(1, std::memory_order_release);
     }
 
-    PeakSnapshot readHeldPeak(const AtomicPeak& slot) const noexcept
+    static PeakSnapshot readHeldPeak(const AtomicPeak& slot,
+                                     std::uint32_t generation) noexcept
     {
-        const auto generation = holdGeneration.load(std::memory_order_acquire);
         const auto slotGeneration = slot.generation.load(std::memory_order_acquire);
         const auto sequence = slot.sequence.load(std::memory_order_acquire);
 
@@ -164,16 +175,11 @@ private:
             return {};
 
         const auto peak = slot.peak.load(std::memory_order_relaxed);
-
-        // Reject a read raced by a reset button press.
-        if (generation != holdGeneration.load(std::memory_order_acquire))
-            return {};
-
         return { peak, sequence, true };
     }
 
-    std::atomic<std::uint32_t> holdGeneration { 1 };
-
+    std::array<std::array<std::atomic<std::uint32_t>, referenceGroupCount>, 2>
+        holdGenerations {};
     std::array<std::array<std::array<AtomicPeak, registryElementCount>,
                           referenceGroupCount>, 2> elementPeaks {};
     std::array<std::array<AtomicPeak, registryElementCount>,

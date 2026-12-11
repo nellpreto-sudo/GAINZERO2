@@ -193,10 +193,14 @@ GainZero2AudioProcessorEditor::GainZero2AudioProcessorEditor(
     resetButton.setColour(juce::TextButton::textColourOffId, juce::Colour(warningColour));
     resetButton.onClick = [this]
     {
-        auto& peakBus = gainzero::ReferenceBus::instance();
-        peakBus.resetPeakHolds();
+        const auto mode = juce::roundToInt(parameterValue(processor, "mode"));
+        const auto group = static_cast<std::uint32_t>(juce::jlimit(
+            0, 15, juce::roundToInt(parameterValue(processor, "referenceGroup")) - 1));
+        const auto registryMode = mode == 0
+            ? gainzero::RegistryMode::Manual : gainzero::RegistryMode::Sidechain;
+
+        gainzero::ReferenceBus::instance().resetPeakHolds(registryMode, group);
         resetMeterHistory();
-        lastHoldGeneration = peakBus.getHoldGeneration();
         refreshMeters();
         repaint();
     };
@@ -212,6 +216,7 @@ GainZero2AudioProcessorEditor::GainZero2AudioProcessorEditor(
         processor.parameters, "referenceGroup", groupSlider);
 
     resetMeterHistory();
+    resized();
     startTimerHz(30);
 }
 
@@ -267,24 +272,34 @@ void GainZero2AudioProcessorEditor::resetMeterHistory() noexcept
     peakLastSeenMs.fill(0);
     referenceLastSeenMs.fill(0);
 
-    inputSequenceSeen = processor.getInputSequence();
+    inputSequenceSeen = 0;
     inputLastSeenMs = 0;
     inputAvailable = false;
     inputFresh = false;
     inputDb = leftDb = rightDb = -100.0f;
-    lastHoldGeneration = gainzero::ReferenceBus::instance().getHoldGeneration();
+
+    const auto mode = juce::roundToInt(parameterValue(processor, "mode"));
+    const auto group = static_cast<std::uint32_t>(juce::jlimit(
+        0, 15, juce::roundToInt(parameterValue(processor, "referenceGroup")) - 1));
+    const auto registryMode = mode == 0
+        ? gainzero::RegistryMode::Manual : gainzero::RegistryMode::Sidechain;
+    lastHoldGeneration = gainzero::ReferenceBus::instance().getHoldGeneration(
+        registryMode, group);
 }
 
 void GainZero2AudioProcessorEditor::refreshMeters()
 {
-    auto& bus = gainzero::ReferenceBus::instance();
-    if (bus.getHoldGeneration() != lastHoldGeneration)
-        resetMeterHistory();
-
     const auto mode = juce::roundToInt(parameterValue(processor, "mode"));
     const auto view = juce::roundToInt(parameterValue(processor, "view"));
     const auto group = juce::jlimit(
         0, 15, juce::roundToInt(parameterValue(processor, "referenceGroup")) - 1);
+    const auto registryMode = mode == 0
+        ? gainzero::RegistryMode::Manual : gainzero::RegistryMode::Sidechain;
+
+    auto& bus = gainzero::ReferenceBus::instance();
+    if (bus.getHoldGeneration(registryMode, static_cast<std::uint32_t>(group))
+        != lastHoldGeneration)
+        resetMeterHistory();
 
     if (mode != lastMode || group != lastGroup)
     {
@@ -322,10 +337,6 @@ void GainZero2AudioProcessorEditor::refreshMeters()
 
     inputFresh = inputAvailable
         && static_cast<std::uint32_t>(now - inputLastSeenMs) <= staleAfterMs;
-    const auto registryMode = mode == 0
-        ? gainzero::RegistryMode::Manual
-        : gainzero::RegistryMode::Sidechain;
-
     for (std::size_t i = 0; i < gainzero::elementCount; ++i)
     {
         const auto peak = bus.readElementPeak(

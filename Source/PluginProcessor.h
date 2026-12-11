@@ -39,19 +39,37 @@ public:
 
     juce::AudioProcessorValueTreeState parameters;
 
+    bool inputHoldIsCurrent() const noexcept
+    {
+        const auto* modeValue = parameters.getRawParameterValue("mode");
+        const auto* groupValue = parameters.getRawParameterValue("referenceGroup");
+        const auto mode = modeValue != nullptr
+            && modeValue->load(std::memory_order_relaxed) >= 0.5f
+            ? gainzero::RegistryMode::Sidechain
+            : gainzero::RegistryMode::Manual;
+        const auto group = static_cast<std::uint32_t>(juce::jlimit(
+            1, 16, juce::roundToInt(groupValue != nullptr
+                ? groupValue->load(std::memory_order_relaxed) : 1.0f)) - 1);
+        return inputHoldGeneration.load(std::memory_order_relaxed)
+            == gainzero::ReferenceBus::instance().getHoldGeneration(mode, group);
+    }
+
     float getInputPeakLinear() const noexcept
     {
-        return inputPeakHold.load(std::memory_order_relaxed);
+        return inputHoldIsCurrent()
+            ? inputPeakHold.load(std::memory_order_relaxed) : 0.0f;
     }
 
     float getLeftPeakLinear() const noexcept
     {
-        return leftPeakHold.load(std::memory_order_relaxed);
+        return inputHoldIsCurrent()
+            ? leftPeakHold.load(std::memory_order_relaxed) : 0.0f;
     }
 
     float getRightPeakLinear() const noexcept
     {
-        return rightPeakHold.load(std::memory_order_relaxed);
+        return inputHoldIsCurrent()
+            ? rightPeakHold.load(std::memory_order_relaxed) : 0.0f;
     }
 
     float getInputPeakDbfs() const noexcept
