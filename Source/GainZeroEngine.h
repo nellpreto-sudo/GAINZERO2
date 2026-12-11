@@ -9,9 +9,24 @@
 namespace gainzero
 {
 constexpr std::size_t referenceGroupCount = 16;
+constexpr std::size_t registryElementCount = 10;
 
-// Shared between plugin instances in the same DAW process. The audio thread
-// only performs lock-free atomic operations; no allocation or mutex is used.
+enum class RegistryMode : std::uint32_t
+{
+    Manual = 0,
+    Sidechain = 1
+};
+
+struct PeakSnapshot
+{
+    float linearPeak = 0.0f;
+    std::uint64_t sequence = 0;
+    bool available = false;
+};
+
+// Lock-free, process-local communication between plugin instances.
+// A DAW project uses a Reference Group to keep unrelated mixes separate.
+// Each slot has one expected publisher (one plugin instance per element).
 class ReferenceBus
 {
 public:
@@ -21,61 +36,94 @@ public:
         return bus;
     }
 
-    void publishKickPeak(std::uint32_t group, float linearPeak) noexcept
+    void publishElementPeak(RegistryMode mode, std::uint32_t group,
+                            std::size_t element, float linearPeak) noexcept
     {
-        if (group >= referenceGroupCount)
+        if (!validAddress(mode, group, element))
             return;
 
-        auto& slot = peaks[group];
-        slot.store(sanitisePeak(linearPeak), std::memory_order_relaxed);
-        valid[group].store(true, std::memory_order_release);
+        auto& slot = elementPeaks[modeIndex(mode)][group][element];
+        slot.peak.store(sanitisePeak(linearPeak), std::memory_order_relaxed);
+        slot.sequence.fetch_add(1, std::memory_order_release);
     }
 
-    bool readKickPeak(std::uint32_t group, float& linearPeak) const noexcept
+    PeakSnapshot readElementPeak(RegistryMode mode, std::uint32_t group,
+                                 std::size_t element) const noexcept
     {
-        if (group >= referenceGroupCount
-            || !valid[group].load(std::memory_order_acquire))
-            return false;
+        if (!validAddress(mode, group, element))
+            return {};
 
-        linearPeak = peaks[group].load(std::memory_order_relaxed);
-        return true;
+        const auto& slot = elementPeaks[modeIndex(mode)][group][element];
+        const auto sequence = slot.sequence.load(std::memory_order_acquire);
+        if (sequence == 0)
+            return {};
+
+        return { slot.peak.load(std::memory_order_relaxed), sequence, true };
     }
 
-    void publishElementPeak(std::uint32_t group, std::size_t element,
-                            float linearPeak) noexcept
+    // In Sidechain mode every channel publishes the Kick bus it actually
+    // receives. This keeps the reference local to that element, preventing
+    // one disconnected or differently-routed instance from overwriting all
+    // other channels' reference values.
+    void publishSidechainReference(std::uint32_t group, std::size_t element,
+                                   float linearPeak) noexcept
     {
-        if (group >= referenceGroupCount || element >= elementCountForRegistry)
+        if (!validAddress(RegistryMode::Sidechain, group, element))
             return;
-        elementPeaks[group][element].store(sanitisePeak(linearPeak),
-                                            std::memory_order_relaxed);
-        elementValid[group][element].store(true, std::memory_order_release);
+
+        auto& slot = sidechainReferences[group][element];
+        slot.peak.store(sanitisePeak(linearPeak), std::memory_order_relaxed);
+        slot.sequence.fetch_add(1, std::memory_order_release);
     }
 
-    bool readElementPeak(std::uint32_t group, std::size_t element,
-                         float& linearPeak) const noexcept
+    PeakSnapshot readSidechainReference(std::uint32_t group,
+                                        std::size_t element) const noexcept
     {
-        if (group >= referenceGroupCount || element >= elementCountForRegistry
-            || !elementValid[group][element].load(std::memory_order_acquire))
-            return false;
-        linearPeak = elementPeaks[group][element].load(std::memory_order_relaxed);
-        return true;
+        if (!validAddress(RegistryMode::Sidechain, group, element))
+            return {};
+
+        const auto& slot = sidechainReferences[group][element];
+        const auto sequence = slot.sequence.load(std::memory_order_acquire);
+        if (sequence == 0)
+            return {};
+
+        return { slot.peak.load(std::memory_order_relaxed), sequence, true };
     }
 
 private:
-    static constexpr std::size_t elementCountForRegistry = 10;
+    struct AtomicPeak
+    {
+        std::atomic<float> peak { 0.0f };
+        std::atomic<std::uint64_t> sequence { 0 };
+    };
+
+    static std::size_t modeIndex(RegistryMode mode) noexcept
+    {
+        return static_cast<std::size_t>(mode);
+    }
+
+    static bool validAddress(RegistryMode mode, std::uint32_t group,
+                             std::size_t element) noexcept
+    {
+        return modeIndex(mode) < 2
+            && group < referenceGroupCount
+            && element < registryElementCount;
+    }
+
     static float sanitisePeak(float value) noexcept
     {
         if (!std::isfinite(value) || value < 0.0f)
             return 0.0f;
-        return value > 1.0f ? 1.0f : value;
+
+        // Keep floating-point peaks above 0 dBFS visible; do not hard-clip
+        // measurements to 1.0 because DAW floating-point buses can exceed it.
+        return value > 1000000.0f ? 1000000.0f : value;
     }
 
-    std::array<std::atomic<float>, referenceGroupCount> peaks {};
-    std::array<std::atomic<bool>, referenceGroupCount> valid {};
-    std::array<std::array<std::atomic<float>, elementCountForRegistry>,
-               referenceGroupCount> elementPeaks {};
-    std::array<std::array<std::atomic<bool>, elementCountForRegistry>,
-               referenceGroupCount> elementValid {};
+    std::array<std::array<std::array<AtomicPeak, registryElementCount>,
+                          referenceGroupCount>, 2> elementPeaks {};
+    std::array<std::array<AtomicPeak, registryElementCount>,
+               referenceGroupCount> sidechainReferences {};
 };
 
 inline float peakToDbfs(float peak) noexcept

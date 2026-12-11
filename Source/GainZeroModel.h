@@ -43,16 +43,37 @@ inline constexpr std::array<ElementInfo, elementCount> elements {{
     { ElementId::PadsFx,        "Pads / FX",        "Music" }
 }};
 
+// Fixed factory starting profile for Trap / Hip-Hop. Values are relative to
+// the Kick peak. These are practical starting points, not claimed to be the
+// proprietary Freakaholics table. They can be replaced when that exact table
+// is supplied and verified.
+inline constexpr std::array<float, elementCount> trapHipHopOffsetsDb {{
+     0.0f,  // Kick
+    -3.0f,  // 808 / Bass
+    -1.0f,  // Snare / Clap
+    -8.0f,  // Hi-hat
+   -10.0f,  // Open Hat / Perc
+     4.0f,  // Lead Vocal
+    -7.0f,  // Backing Vocals
+    -4.0f,  // Ad-libs
+    -3.0f,  // Keys / Melody
+   -11.0f   // Pads / FX
+}};
+
 constexpr const ElementInfo& getElementInfo(ElementId id) noexcept
 {
     return elements[static_cast<std::size_t>(id)];
 }
 
-// The Kick is the 0 dB reference. Other offsets must come from a verified
-// reference table; this function deliberately does not invent defaults.
-constexpr float calculateTargetDb(float kickPeakDb,
+constexpr float getTargetOffsetDb(ElementId id) noexcept
+{
+    const auto index = static_cast<std::size_t>(id);
+    return index < elementCount ? trapHipHopOffsetsDb[index] : 0.0f;
+}
+
+constexpr float calculateTargetDb(float referencePeakDb,
                                   float elementOffsetDb) noexcept
 {
-    return kickPeakDb + elementOffsetDb;
+    return referencePeakDb + elementOffsetDb;
 }
 } // namespace gainzero
