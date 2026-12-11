@@ -191,7 +191,7 @@ void GainZero2AudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
                 && sidechainInput.getNumSamples() > 0)
             {
                 sidechainPeak = measurePeak(sidechainInput);
-                available = true;
+                available = sidechainPeak >= gainzero::minimumHeldPeak;
             }
         }
 

@@ -39,19 +39,34 @@ public:
 
     juce::AudioProcessorValueTreeState parameters;
 
+    float getInputPeakLinear() const noexcept
+    {
+        return inputPeakHold.load(std::memory_order_relaxed);
+    }
+
+    float getLeftPeakLinear() const noexcept
+    {
+        return leftPeakHold.load(std::memory_order_relaxed);
+    }
+
+    float getRightPeakLinear() const noexcept
+    {
+        return rightPeakHold.load(std::memory_order_relaxed);
+    }
+
     float getInputPeakDbfs() const noexcept
     {
-        return gainzero::peakToDbfs(inputPeak.load(std::memory_order_relaxed));
+        return gainzero::peakToDbfs(getInputPeakLinear());
     }
 
     float getLeftPeakDbfs() const noexcept
     {
-        return gainzero::peakToDbfs(leftPeak.load(std::memory_order_relaxed));
+        return gainzero::peakToDbfs(getLeftPeakLinear());
     }
 
     float getRightPeakDbfs() const noexcept
     {
-        return gainzero::peakToDbfs(rightPeak.load(std::memory_order_relaxed));
+        return gainzero::peakToDbfs(getRightPeakLinear());
     }
 
     std::uint64_t getInputSequence() const noexcept
