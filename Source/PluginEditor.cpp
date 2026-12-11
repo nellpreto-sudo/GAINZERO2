@@ -108,8 +108,8 @@ GainZero2AudioProcessorEditor::GainZero2AudioProcessorEditor(
 {
     setResizable(true, true);
     setResizeLimits(960, 640, 1920, 1280);
-    if (auto* constrainer = getConstrainer())
-        constrainer->setFixedAspectRatio(1.5);
+    if (auto* editorBounds = getConstrainer())
+        editorBounds->setFixedAspectRatio(1.5);
     setSize(1200, 800);
 
     title.setText("GAINZERO", juce::dontSendNotification);
@@ -472,11 +472,8 @@ void GainZero2AudioProcessorEditor::paint(juce::Graphics& g)
                juce::Justification::centredLeft);
 
     g.setColour(juce::Colour(0xff263d3a));
-    g.drawEllipse(900.0f, 167.0f, 74.0f, 74.0f, 8.0f);
+    g.drawEllipse(900.0f, 167.0f, 74.0f, 74.0f, 4.0f);
     g.setColour(juce::Colour(greenColour));
-    g.drawArc(902.0f, 169.0f, 70.0f, 70.0f,
-              juce::MathConstants<float>::pi * 1.15f,
-              juce::MathConstants<float>::pi * 1.88f, 4.0f);
     g.drawLine(937.0f, 178.0f, 937.0f, 194.0f, 2.0f);
 
     g.setColour(juce::Colour(mutedColour));
