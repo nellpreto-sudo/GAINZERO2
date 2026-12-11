@@ -4,19 +4,26 @@
 
 namespace
 {
-constexpr auto backgroundColour = 0xff101318;
-constexpr auto panelColour = 0xff191f27;
-constexpr auto panelEdgeColour = 0xff29313d;
-constexpr auto textColour = 0xffedf2f8;
-constexpr auto mutedColour = 0xff8995a5;
-constexpr auto accentColour = 0xffe1a94b;
-constexpr auto meterColour = 0xff57b7a5;
-constexpr auto warningColour = 0xffdf806d;
+constexpr int designWidth = 1440;
+constexpr int designHeight = 960;
+
+constexpr auto backgroundColour = 0xff080d11;
+constexpr auto panelColour = 0xff111a21;
+constexpr auto panelInnerColour = 0xff0b1218;
+constexpr auto panelEdgeColour = 0xff2a414c;
+constexpr auto textColour = 0xffedf6fa;
+constexpr auto mutedColour = 0xff8da2ae;
+constexpr auto greenColour = 0xff00e59b;
+constexpr auto magentaColour = 0xffff3b8d;
+constexpr auto yellowColour = 0xffffcf24;
+constexpr auto cyanColour = 0xff18c9ec;
+constexpr auto purpleColour = 0xffbb61ec;
+constexpr auto warningColour = 0xffff846d;
 constexpr std::uint32_t staleAfterMs = 1200;
 
-float meterPosition(float db) noexcept
+float dbPosition(float db) noexcept
 {
-    return juce::jlimit(0.0f, 1.0f, (db + 48.0f) / 54.0f);
+    return juce::jlimit(0.0f, 1.0f, (db + 36.0f) / 36.0f);
 }
 
 juce::String signedDb(float value)
@@ -36,12 +43,65 @@ float parameterValue(const GainZero2AudioProcessor& processor, const char* id)
     return 0.0f;
 }
 
-void drawPanel(juce::Graphics& g, juce::Rectangle<int> bounds)
+juce::Colour elementColour(std::size_t index)
 {
-    g.setColour(juce::Colour(panelColour));
-    g.fillRoundedRectangle(bounds.toFloat(), 12.0f);
+    switch (index)
+    {
+        case 0: case 1: return juce::Colour(magentaColour);
+        case 2: case 5: case 7: return juce::Colour(yellowColour);
+        case 3: case 4: case 6: case 8: return juce::Colour(cyanColour);
+        default: return juce::Colour(purpleColour);
+    }
+}
+
+void drawPanel(juce::Graphics& g, juce::Rectangle<float> bounds,
+               juce::Colour fill = juce::Colour(panelColour))
+{
+    g.setColour(fill);
+    g.fillRoundedRectangle(bounds, 13.0f);
     g.setColour(juce::Colour(panelEdgeColour));
-    g.drawRoundedRectangle(bounds.toFloat(), 12.0f, 1.0f);
+    g.drawRoundedRectangle(bounds, 13.0f, 1.1f);
+}
+
+void drawPill(juce::Graphics& g, juce::Rectangle<float> bounds,
+              const juce::String& text, juce::Colour colour, bool active)
+{
+    g.setColour(active ? colour.withAlpha(0.18f) : juce::Colour(0xff18222b));
+    g.fillRoundedRectangle(bounds, bounds.getHeight() * 0.5f);
+    g.setColour(active ? colour : juce::Colour(0xff3d4a55));
+    g.drawRoundedRectangle(bounds, bounds.getHeight() * 0.5f,
+                           active ? 1.8f : 1.0f);
+    g.setColour(active ? colour : juce::Colour(textColour));
+    g.setFont(juce::Font(juce::FontOptions(13.0f, juce::Font::bold)));
+    g.drawText(text, bounds.toNearestInt(), juce::Justification::centred);
+}
+
+void drawPeakMeter(juce::Graphics& g, float db,
+                   juce::Rectangle<float> bounds, bool fresh)
+{
+    constexpr int segments = 28;
+    constexpr float gap = 3.0f;
+    const float segmentHeight = (bounds.getHeight() - gap * (segments - 1)) / segments;
+    const float amount = fresh ? dbPosition(db) : 0.0f;
+    const int lit = juce::roundToInt(amount * segments);
+
+    for (int n = 0; n < segments; ++n)
+    {
+        const auto y = bounds.getBottom() - segmentHeight - n * (segmentHeight + gap);
+        const auto segment = juce::Rectangle<float>(bounds.getX(), y,
+                                                     bounds.getWidth(), segmentHeight);
+        g.setColour(juce::Colour(0xff24303a));
+        g.fillRoundedRectangle(segment, 2.0f);
+
+        if (n < lit)
+        {
+            const auto colour = n > 24 ? juce::Colour(warningColour)
+                : n > 20 ? juce::Colour(yellowColour)
+                : juce::Colour(greenColour);
+            g.setColour(colour);
+            g.fillRoundedRectangle(segment, 2.0f);
+        }
+    }
 }
 }
 
@@ -49,43 +109,55 @@ GainZero2AudioProcessorEditor::GainZero2AudioProcessorEditor(
     GainZero2AudioProcessor& p)
     : AudioProcessorEditor(&p), processor(p)
 {
-    title.setText("GAINZERO2", juce::dontSendNotification);
+    setResizable(true, true);
+    setResizeLimits(960, 640, 1920, 1280);
+    if (auto* constrainer = getConstrainer())
+        constrainer->setFixedAspectRatio(1.5);
+    setSize(1200, 800);
+
+    title.setText("GAINZERO", juce::dontSendNotification);
     title.setJustificationType(juce::Justification::centredLeft);
-    title.setFont(juce::Font(juce::FontOptions(29.0f, juce::Font::bold)));
+    title.setFont(juce::Font(juce::FontOptions(42.0f, juce::Font::bold)));
     title.setColour(juce::Label::textColourId, juce::Colour(textColour));
     addAndMakeVisible(title);
 
-    subtitle.setText("INTELLIGENT GAIN STAGING  /  REAL-TIME PEAK REFERENCE",
+    subtitle.setText("TABELA DE MIX  •  PICO ALVO POR ELEMENTO",
                      juce::dontSendNotification);
     subtitle.setJustificationType(juce::Justification::centredLeft);
-    subtitle.setFont(juce::Font(juce::FontOptions(10.5f, juce::Font::bold)));
+    subtitle.setFont(juce::Font(juce::FontOptions(12.0f, juce::Font::bold)));
     subtitle.setColour(juce::Label::textColourId, juce::Colour(mutedColour));
     addAndMakeVisible(subtitle);
 
-    inputMeter.setJustificationType(juce::Justification::centredLeft);
-    inputMeter.setFont(juce::Font(juce::FontOptions(14.0f, juce::Font::bold)));
-    inputMeter.setColour(juce::Label::textColourId, juce::Colour(textColour));
-    addAndMakeVisible(inputMeter);
+    byline.setText("by Nizzorhouxxy Beatz", juce::dontSendNotification);
+    byline.setJustificationType(juce::Justification::centredRight);
+    byline.setFont(juce::Font(juce::FontOptions(13.0f)));
+    byline.setColour(juce::Label::textColourId, juce::Colour(textColour));
+    addAndMakeVisible(byline);
 
-    referenceMeter.setJustificationType(juce::Justification::centredLeft);
-    referenceMeter.setFont(juce::Font(juce::FontOptions(14.0f, juce::Font::bold)));
-    referenceMeter.setColour(juce::Label::textColourId, juce::Colour(accentColour));
-    addAndMakeVisible(referenceMeter);
-
-    modeLabel.setText("OPERATION", juce::dontSendNotification);
-    viewLabel.setText("VIEW", juce::dontSendNotification);
-    elementLabel.setText("ELEMENT", juce::dontSendNotification);
-    groupLabel.setText("REFERENCE GROUP", juce::dontSendNotification);
-
-    for (auto* label : { &modeLabel, &viewLabel, &elementLabel, &groupLabel })
+    referenceTitle.setText("KICK REFERÊNCIA (PICO)", juce::dontSendNotification);
+    inputTitle.setText("PICO DO CANAL", juce::dontSendNotification);
+    for (auto* label : { &referenceTitle, &inputTitle })
     {
-        label->setFont(juce::Font(juce::FontOptions(9.5f, juce::Font::bold)));
+        label->setFont(juce::Font(juce::FontOptions(12.0f, juce::Font::bold)));
         label->setColour(juce::Label::textColourId, juce::Colour(mutedColour));
         addAndMakeVisible(*label);
     }
 
-    configureCombo(modeBox, { "Manual Intelligent", "Sidechain" });
-    configureCombo(viewBox, { "Compare All", "Individual Focus" });
+    for (auto* label : { &referenceValue, &inputValue })
+    {
+        label->setFont(juce::Font(juce::FontOptions(27.0f, juce::Font::bold)));
+        label->setColour(juce::Label::textColourId, juce::Colour(greenColour));
+        addAndMakeVisible(*label);
+    }
+
+    elementLabel.setText("ELEMENTO A MEDIR", juce::dontSendNotification);
+    groupLabel.setText("REFERENCE GROUP", juce::dontSendNotification);
+    for (auto* label : { &elementLabel, &groupLabel })
+    {
+        label->setFont(juce::Font(juce::FontOptions(10.0f, juce::Font::bold)));
+        label->setColour(juce::Label::textColourId, juce::Colour(mutedColour));
+        addAndMakeVisible(*label);
+    }
 
     juce::StringArray names;
     for (const auto& element : gainzero::elements)
@@ -93,41 +165,70 @@ GainZero2AudioProcessorEditor::GainZero2AudioProcessorEditor(
     configureCombo(elementBox, names);
 
     groupSlider.setSliderStyle(juce::Slider::LinearHorizontal);
-    groupSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 54, 24);
+    groupSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 58, 26);
     groupSlider.setRange(1, 16, 1);
-    groupSlider.setColour(juce::Slider::trackColourId, juce::Colour(accentColour));
-    groupSlider.setColour(juce::Slider::backgroundColourId, juce::Colour(0xff303946));
+    groupSlider.setColour(juce::Slider::trackColourId, juce::Colour(greenColour));
+    groupSlider.setColour(juce::Slider::backgroundColourId, juce::Colour(0xff293943));
     groupSlider.setColour(juce::Slider::thumbColourId, juce::Colour(textColour));
     groupSlider.setColour(juce::Slider::textBoxTextColourId, juce::Colour(textColour));
-    groupSlider.setColour(juce::Slider::textBoxBackgroundColourId, juce::Colour(0xff202630));
+    groupSlider.setColour(juce::Slider::textBoxBackgroundColourId, juce::Colour(0xff17232b));
     groupSlider.setColour(juce::Slider::textBoxOutlineColourId, juce::Colour(panelEdgeColour));
     addAndMakeVisible(groupSlider);
 
-    modeAttachment = std::make_unique<ComboAttachment>(processor.parameters, "mode", modeBox);
-    viewAttachment = std::make_unique<ComboAttachment>(processor.parameters, "view", viewBox);
-    elementAttachment = std::make_unique<ComboAttachment>(processor.parameters, "element", elementBox);
+    styleButton(manualButton);
+    styleButton(sidechainButton);
+    styleButton(compareButton);
+    styleButton(focusButton);
+
+    manualButton.onClick = [this] { setChoiceParameter("mode", 0); };
+    sidechainButton.onClick = [this] { setChoiceParameter("mode", 1); };
+    compareButton.onClick = [this] { setChoiceParameter("view", 0); };
+    focusButton.onClick = [this] { setChoiceParameter("view", 1); };
+
+    elementAttachment = std::make_unique<ComboAttachment>(
+        processor.parameters, "element", elementBox);
     groupAttachment = std::make_unique<SliderAttachment>(
         processor.parameters, "referenceGroup", groupSlider);
 
-    setSize(900, 720);
     resetMeterHistory();
     startTimerHz(30);
+}
+
+void GainZero2AudioProcessorEditor::styleButton(juce::TextButton& button)
+{
+    button.setClickingTogglesState(false);
+    button.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff18232b));
+    button.setColour(juce::TextButton::buttonOnColourId,
+                     juce::Colour(greenColour).withAlpha(0.20f));
+    button.setColour(juce::TextButton::textColourOffId, juce::Colour(textColour));
+    button.setColour(juce::TextButton::textColourOnId, juce::Colour(greenColour));
+    button.setColour(juce::ComboBox::outlineColourId, juce::Colour(panelEdgeColour));
+    button.setLookAndFeel(nullptr);
+    addAndMakeVisible(button);
 }
 
 void GainZero2AudioProcessorEditor::configureCombo(
     juce::ComboBox& box, const juce::StringArray& items)
 {
     box.addItemList(items, 1);
-    box.setColour(juce::ComboBox::backgroundColourId, juce::Colour(0xff202630));
+    box.setColour(juce::ComboBox::backgroundColourId, juce::Colour(0xff17232b));
     box.setColour(juce::ComboBox::textColourId, juce::Colour(textColour));
-    box.setColour(juce::ComboBox::outlineColourId, juce::Colour(0xff394453));
-    box.setColour(juce::ComboBox::arrowColourId, juce::Colour(accentColour));
+    box.setColour(juce::ComboBox::outlineColourId, juce::Colour(panelEdgeColour));
+    box.setColour(juce::ComboBox::arrowColourId, juce::Colour(greenColour));
     addAndMakeVisible(box);
 }
 
 juce::String GainZero2AudioProcessorEditor::dbText(float value)
 {
     return value <= -99.9f ? "-inf dBFS" : juce::String(value, 1) + " dBFS";
+}
+
+void GainZero2AudioProcessorEditor::setChoiceParameter(const char* parameterId,
+                                                        int choice)
+{
+    if (auto* parameter = processor.parameters.getParameter(parameterId))
+        parameter->setValueNotifyingHost(parameter->convertTo0to1(
+            static_cast<float>(choice)));
 }
 
 void GainZero2AudioProcessorEditor::resetMeterHistory() noexcept
@@ -146,12 +247,13 @@ void GainZero2AudioProcessorEditor::resetMeterHistory() noexcept
     inputSequenceSeen = 0;
     inputLastSeenMs = 0;
     inputFresh = false;
-    inputDb = -100.0f;
+    inputDb = leftDb = rightDb = -100.0f;
 }
 
 void GainZero2AudioProcessorEditor::refreshMeters()
 {
     const auto mode = juce::roundToInt(parameterValue(processor, "mode"));
+    const auto view = juce::roundToInt(parameterValue(processor, "view"));
     const auto group = juce::jlimit(
         0, 15, juce::roundToInt(parameterValue(processor, "referenceGroup")) - 1);
 
@@ -162,6 +264,11 @@ void GainZero2AudioProcessorEditor::refreshMeters()
         lastGroup = group;
     }
 
+    manualButton.setToggleState(mode == 0, juce::dontSendNotification);
+    sidechainButton.setToggleState(mode == 1, juce::dontSendNotification);
+    compareButton.setToggleState(view == 0, juce::dontSendNotification);
+    focusButton.setToggleState(view == 1, juce::dontSendNotification);
+
     const auto now = juce::Time::getMillisecondCounter();
     const auto inputSequence = processor.getInputSequence();
 
@@ -170,7 +277,10 @@ void GainZero2AudioProcessorEditor::refreshMeters()
         inputSequenceSeen = inputSequence;
         inputLastSeenMs = now;
         inputDb = processor.getInputPeakDbfs();
+        leftDb = processor.getLeftPeakDbfs();
+        rightDb = processor.getRightPeakDbfs();
     }
+
     inputFresh = inputSequenceSeen != 0
         && static_cast<std::uint32_t>(now - inputLastSeenMs) <= staleAfterMs;
 
@@ -197,15 +307,12 @@ void GainZero2AudioProcessorEditor::refreshMeters()
         gainzero::PeakSnapshot reference;
         if (mode == 0)
         {
-            // Manual Intelligent: every element is referenced to the shared Kick.
             reference = bus.readElementPeak(
                 gainzero::RegistryMode::Manual, static_cast<std::uint32_t>(group),
                 static_cast<std::size_t>(gainzero::ElementId::Kick));
         }
         else
         {
-            // Sidechain: each strip uses the actual Kick bus entering its own
-            // sidechain input, not a simulated or global substitute.
             reference = bus.readSidechainReference(
                 static_cast<std::uint32_t>(group), i);
         }
@@ -214,6 +321,7 @@ void GainZero2AudioProcessorEditor::refreshMeters()
         {
             referenceSequences[i] = reference.sequence;
             referenceLastSeenMs[i] = now;
+            referenceDb[i] = gainzero::peakToDbfs(reference.linearPeak);
         }
 
         const bool referenceFresh = referenceSequences[i] != 0
@@ -222,7 +330,6 @@ void GainZero2AudioProcessorEditor::refreshMeters()
         targetFresh[i] = referenceFresh;
         if (referenceFresh)
         {
-            referenceDb[i] = gainzero::peakToDbfs(reference.linearPeak);
             const auto element = static_cast<gainzero::ElementId>(i);
             targetDb[i] = gainzero::calculateTargetDb(
                 referenceDb[i], gainzero::getTargetOffsetDb(element));
@@ -240,223 +347,431 @@ void GainZero2AudioProcessorEditor::refreshMeters()
         0, static_cast<int>(gainzero::elementCount) - 1,
         juce::roundToInt(parameterValue(processor, "element"))));
 
-    inputMeter.setText("INPUT   " + (inputFresh ? dbText(inputDb) : "waiting for signal"),
+    const auto refText = targetFresh[selected]
+        ? dbText(referenceDb[selected]) : "A aguardar sinal";
+    referenceValue.setText(refText, juce::dontSendNotification);
+    inputValue.setText(inputFresh ? dbText(inputDb) : "A aguardar sinal",
                        juce::dontSendNotification);
+}
 
-    const auto refTitle = mode == 0 ? "KICK REFERENCE   " : "SIDECHAIN KICK   ";
-    referenceMeter.setText(juce::String(refTitle) + (targetFresh[selected]
-        ? dbText(referenceDb[selected])
-        : "waiting for signal"), juce::dontSendNotification);
+void GainZero2AudioProcessorEditor::drawElementList(juce::Graphics& g,
+                                                     int selected)
+{
+    g.setColour(juce::Colour(textColour));
+    g.setFont(juce::Font(juce::FontOptions(15.0f, juce::Font::bold)));
+    g.drawText("SELECCIONAR ELEMENTO", 1165, 405, 235, 24,
+               juce::Justification::centredLeft);
+
+    constexpr int rowTop = 442;
+    constexpr int rowHeight = 41;
+
+    for (std::size_t i = 0; i < gainzero::elementCount; ++i)
+    {
+        const int y = rowTop + static_cast<int>(i) * rowHeight;
+        const auto colour = elementColour(i);
+        const bool active = static_cast<int>(i) == selected;
+
+        if (active)
+        {
+            g.setColour(colour.withAlpha(0.10f));
+            g.fillRoundedRectangle(1155.0f, static_cast<float>(y),
+                                   250.0f, 38.0f, 7.0f);
+            g.setColour(colour);
+            g.drawRoundedRectangle(1155.0f, static_cast<float>(y),
+                                   250.0f, 38.0f, 7.0f, 1.5f);
+        }
+        else
+        {
+            g.setColour(juce::Colour(0xff29343c));
+            g.drawLine(1162.0f, static_cast<float>(y + 39),
+                       1400.0f, static_cast<float>(y + 39), 0.7f);
+        }
+
+        g.setColour(colour);
+        g.fillEllipse(1167.0f, static_cast<float>(y + 13), 11.0f, 11.0f);
+
+        g.setColour(active ? colour : juce::Colour(textColour));
+        g.setFont(juce::Font(juce::FontOptions(11.5f,
+            active ? juce::Font::bold : juce::Font::plain)));
+        g.drawText(gainzero::elements[i].name, 1187, y + 4, 150, 17,
+                   juce::Justification::centredLeft);
+
+        g.setColour(juce::Colour(mutedColour));
+        g.setFont(juce::Font(juce::FontOptions(9.5f)));
+        const auto targetText = targetFresh[i]
+            ? "Alvo: " + juce::String(targetDb[i], 1) + " dB"
+            : "Alvo: —";
+        g.drawText(targetText, 1187, y + 21, 133, 14,
+                   juce::Justification::centredLeft);
+
+        g.setColour(peakFresh[i] ? juce::Colour(textColour)
+                                 : juce::Colour(mutedColour));
+        g.setFont(juce::Font(juce::FontOptions(10.0f, juce::Font::bold)));
+        g.drawText(peakFresh[i] ? juce::String(peakDb[i], 1) + " dB"
+                                : "—",
+                   1320, y + 10, 78, 20, juce::Justification::centredRight);
+    }
 }
 
 void GainZero2AudioProcessorEditor::paint(juce::Graphics& g)
 {
     g.fillAll(juce::Colour(backgroundColour));
 
-    // Header and warm accent line.
-    g.setColour(juce::Colour(accentColour));
-    g.fillRoundedRectangle(28.0f, 20.0f, 5.0f, 56.0f, 2.0f);
+    const auto sx = static_cast<float>(getWidth()) / designWidth;
+    const auto sy = static_cast<float>(getHeight()) / designHeight;
+    g.addTransform(juce::AffineTransform::scale(sx, sy));
 
-    g.setColour(juce::Colour(0xff222b35));
-    g.fillRoundedRectangle(736.0f, 28.0f, 136.0f, 28.0f, 14.0f);
-    g.setColour(juce::Colour(0xff79c4a9));
-    g.fillEllipse(751.0f, 38.0f, 8.0f, 8.0f);
-    g.setColour(juce::Colour(0xffc7d3df));
-    g.setFont(juce::Font(juce::FontOptions(9.0f, juce::Font::bold)));
-    g.drawText("LIVE ANALYSER", 765, 31, 98, 22, juce::Justification::centredLeft);
+    // Branded header from the approved GainZero neon dashboard concept.
+    g.setColour(juce::Colour(greenColour));
+    g.fillRoundedRectangle(25.0f, 24.0f, 9.0f, 72.0f, 4.0f);
+    g.setColour(juce::Colour(greenColour).withAlpha(0.14f));
+    g.fillRoundedRectangle(23.0f, 22.0f, 13.0f, 76.0f, 5.0f);
 
-    drawPanel(g, { 28, 96, 412, 62 });
-    drawPanel(g, { 460, 96, 412, 62 });
+    g.setColour(juce::Colour(textColour));
+    g.setFont(juce::Font(juce::FontOptions(46.0f, juce::Font::bold)));
+    g.drawText("GAIN", 55, 20, 135, 52, juce::Justification::centredLeft);
+    g.setColour(juce::Colour(greenColour));
+    g.drawText("ZERO", 188, 20, 145, 52, juce::Justification::centredLeft);
+
     g.setColour(juce::Colour(mutedColour));
-    g.setFont(juce::Font(juce::FontOptions(9.0f, juce::Font::bold)));
-    g.drawText("CHANNEL PEAK", 48, 105, 180, 15, juce::Justification::centredLeft);
-    g.drawText("REFERENCE PEAK", 480, 105, 180, 15, juce::Justification::centredLeft);
+    g.setFont(juce::Font(juce::FontOptions(12.0f, juce::Font::bold)));
+    g.drawText("TABELA DE MIX  •  PICO ALVO POR ELEMENTO",
+               58, 70, 600, 22, juce::Justification::centredLeft);
 
-    drawPanel(g, { 28, 176, 844, 145 });
-    g.setColour(juce::Colour(accentColour));
-    g.fillRoundedRectangle(44.0f, 190.0f, 3.0f, 113.0f, 1.5f);
+    g.setColour(juce::Colour(0xff1b4a43));
+    g.fillRoundedRectangle(25.0f, 108.0f, 1390.0f, 2.0f, 1.0f);
+
+    g.setColour(juce::Colour(textColour));
+    g.setFont(juce::Font(juce::FontOptions(13.0f)));
+    g.drawText("by Nizzorhouxxy Beatz", 1120, 30, 285, 25,
+               juce::Justification::centredRight);
+
+    // Three live summary cards.
+    drawPanel(g, { 25.0f, 126.0f, 520.0f, 140.0f });
+    drawPanel(g, { 560.0f, 126.0f, 475.0f, 140.0f });
+    drawPanel(g, { 1050.0f, 126.0f, 365.0f, 140.0f });
+
+    g.setColour(juce::Colour(mutedColour));
+    g.setFont(juce::Font(juce::FontOptions(11.0f, juce::Font::bold)));
+    g.drawText("MODO DE OPERAÇÃO", 48, 137, 460, 18,
+               juce::Justification::centredLeft);
+    g.drawText("VISUALIZAÇÃO", 48, 205, 460, 16,
+               juce::Justification::centredLeft);
 
     const auto mode = juce::roundToInt(parameterValue(processor, "mode"));
     const auto view = juce::roundToInt(parameterValue(processor, "view"));
-    const auto selected = juce::jlimit(
+    drawPill(g, { 48.0f, 158.0f, 226.0f, 38.0f },
+             "MANUAL INTELIGENTE", juce::Colour(greenColour), mode == 0);
+    drawPill(g, { 284.0f, 158.0f, 226.0f, 38.0f },
+             "SIDECHAIN", juce::Colour(cyanColour), mode == 1);
+    drawPill(g, { 48.0f, 226.0f, 226.0f, 30.0f },
+             "COMPARAR TODOS", juce::Colour(greenColour), view == 0);
+    drawPill(g, { 284.0f, 226.0f, 226.0f, 30.0f },
+             "FOCO INDIVIDUAL", juce::Colour(yellowColour), view == 1);
+
+    g.setColour(juce::Colour(mutedColour));
+    g.setFont(juce::Font(juce::FontOptions(12.0f, juce::Font::bold)));
+    g.drawText("KICK REFERÊNCIA (PICO)", 588, 142, 420, 20,
+               juce::Justification::centredLeft);
+
+    g.setColour(juce::Colour(greenColour));
+    g.setFont(juce::Font(juce::FontOptions(36.0f, juce::Font::bold)));
+    g.drawText(referenceValue.getText(), 590, 171, 285, 55,
+               juce::Justification::centredLeft);
+
+    g.setColour(juce::Colour(0xff263d3a));
+    g.drawEllipse(900.0f, 167.0f, 74.0f, 74.0f, 8.0f);
+    g.setColour(juce::Colour(greenColour));
+    g.drawArc(902.0f, 169.0f, 70.0f, 70.0f,
+              juce::MathConstants<float>::pi * 1.15f,
+              juce::MathConstants<float>::pi * 1.88f, true, 4.0f);
+    g.drawLine(937.0f, 178.0f, 937.0f, 194.0f, 2.0f);
+
+    g.setColour(juce::Colour(mutedColour));
+    g.setFont(juce::Font(juce::FontOptions(12.0f, juce::Font::bold)));
+    g.drawText("PICO DO CANAL", 1078, 142, 310, 20,
+               juce::Justification::centredLeft);
+    g.setColour(juce::Colour(greenColour));
+    g.setFont(juce::Font(juce::FontOptions(31.0f, juce::Font::bold)));
+    g.drawText(inputValue.getText(), 1078, 176, 315, 50,
+               juce::Justification::centredLeft);
+
+    // Compact assignment strip.
+    drawPanel(g, { 25.0f, 280.0f, 1390.0f, 78.0f });
+    g.setColour(juce::Colour(mutedColour));
+    g.setFont(juce::Font(juce::FontOptions(10.0f, juce::Font::bold)));
+    g.drawText("ELEMENTO A MEDIR", 50, 289, 400, 18,
+               juce::Justification::centredLeft);
+    g.drawText("REFERENCE GROUP", 720, 289, 490, 18,
+               juce::Justification::centredLeft);
+
+    // Main graph/table, dual peak meter and selector panel.
+    drawPanel(g, { 25.0f, 374.0f, 955.0f, 500.0f });
+    drawPanel(g, { 992.0f, 374.0f, 130.0f, 500.0f });
+    drawPanel(g, { 1135.0f, 374.0f, 280.0f, 500.0f });
+
+    g.setColour(juce::Colour(textColour));
+    g.setFont(juce::Font(juce::FontOptions(15.0f, juce::Font::bold)));
+    g.drawText(view == 0 ? "BALANÇO DA MISTURA  /  TODOS OS ELEMENTOS"
+                         : "FOCO INDIVIDUAL",
+               50, 391, 700, 26, juce::Justification::centredLeft);
+
+    g.setColour(juce::Colour(mutedColour));
+    g.setFont(juce::Font(juce::FontOptions(9.5f)));
+    g.drawText("PICO ACTUAL  •  ALVO FIXO  •  DESVIO EM dB",
+               50, 419, 640, 18, juce::Justification::centredLeft);
+
+    const int selected = juce::jlimit(
         0, static_cast<int>(gainzero::elementCount) - 1,
         juce::roundToInt(parameterValue(processor, "element")));
 
-    drawPanel(g, { 28, 340, 844, 350 });
-    g.setColour(juce::Colour(textColour));
-    g.setFont(juce::Font(juce::FontOptions(13.0f, juce::Font::bold)));
-    g.drawText(view == 0 ? "MIX BALANCE  /  ALL ELEMENTS" : "ELEMENT FOCUS",
-               48, 354, 420, 24, juce::Justification::centredLeft);
-
-    g.setColour(juce::Colour(mutedColour));
-    g.setFont(juce::Font(juce::FontOptions(9.0f)));
-    g.drawText("TRAP / HIP-HOP STARTING PROFILE  •  LEVELS RELATIVE TO KICK",
-               48, 379, 620, 18, juce::Justification::centredLeft);
-
     if (view == 0)
     {
-        const int headerY = 405;
         g.setColour(juce::Colour(mutedColour));
-        g.setFont(juce::Font(juce::FontOptions(8.5f, juce::Font::bold)));
-        g.drawText("ELEMENT", 48, headerY, 142, 18, juce::Justification::centredLeft);
-        g.drawText("TARGET", 197, headerY, 68, 18, juce::Justification::centredLeft);
-        g.drawText("PEAK LEVEL  (dBFS)", 280, headerY, 390, 18,
+        g.setFont(juce::Font(juce::FontOptions(9.0f, juce::Font::bold)));
+        g.drawText("ELEMENTO", 52, 443, 180, 18, juce::Justification::centredLeft);
+        g.drawText("NÍVEL / PICO (dBFS)", 260, 443, 560, 18,
                    juce::Justification::centredLeft);
-        g.drawText("CURRENT", 689, headerY, 75, 18, juce::Justification::centredRight);
-        g.drawText("DELTA", 775, headerY, 72, 18, juce::Justification::centredRight);
+        g.drawText("ALVO", 826, 443, 72, 18, juce::Justification::centredRight);
+        g.drawText("Δ", 910, 443, 48, 18, juce::Justification::centredRight);
 
-        constexpr int rowHeight = 22;
-        const int firstY = 427;
+        constexpr int rowHeight = 39;
+        constexpr int rowTop = 467;
+        const float barX = 262.0f;
+        const float barWidth = 545.0f;
+
         for (std::size_t i = 0; i < gainzero::elementCount; ++i)
         {
-            const int y = firstY + static_cast<int>(i) * rowHeight;
-            if (static_cast<int>(i) == selected)
+            const int y = rowTop + static_cast<int>(i) * rowHeight;
+            const auto colour = elementColour(i);
+            const bool active = static_cast<int>(i) == selected;
+
+            if (active)
             {
-                g.setColour(juce::Colour(0xff252c36));
-                g.fillRoundedRectangle(40.0f, static_cast<float>(y),
-                                       820.0f, 20.0f, 5.0f);
+                g.setColour(juce::Colour(0xff263039));
+                g.fillRoundedRectangle(43.0f, static_cast<float>(y),
+                                       916.0f, 35.0f, 6.0f);
+                g.setColour(colour.withAlpha(0.75f));
+                g.drawRoundedRectangle(43.0f, static_cast<float>(y),
+                                       916.0f, 35.0f, 6.0f, 1.0f);
             }
 
-            g.setColour(static_cast<int>(i) == selected
-                ? juce::Colour(accentColour) : juce::Colour(0xffcbd4df));
-            g.setFont(juce::Font(juce::FontOptions(10.5f,
-                static_cast<int>(i) == selected ? juce::Font::bold : juce::Font::plain)));
-            g.drawText(gainzero::elements[i].name, 48, y, 142, rowHeight,
+            g.setColour(colour);
+            g.fillRoundedRectangle(54.0f, static_cast<float>(y + 4),
+                                   184.0f, 27.0f, 7.0f);
+            g.setColour(juce::Colour(0xff091117));
+            g.setFont(juce::Font(juce::FontOptions(11.0f, juce::Font::bold)));
+            g.drawText(gainzero::elements[i].name, 64, y + 5, 164, 25,
                        juce::Justification::centredLeft);
 
-            g.setColour(juce::Colour(mutedColour));
-            g.setFont(juce::Font(juce::FontOptions(9.5f)));
-            g.drawText(targetFresh[i] ? dbText(targetDb[i]) : "—",
-                       197, y, 68, rowHeight, juce::Justification::centredLeft);
+            const float barY = static_cast<float>(y + 14);
+            g.setColour(juce::Colour(0xff26343d));
+            g.fillRoundedRectangle(barX, barY, barWidth, 8.0f, 4.0f);
 
-            const float barX = 280.0f;
-            const float barY = static_cast<float>(y + 7);
-            const float barW = 390.0f;
-            g.setColour(juce::Colour(0xff303946));
-            g.fillRoundedRectangle(barX, barY, barW, 8.0f, 4.0f);
+            // Fixed target line and current peak are separate visual layers.
+            if (targetFresh[i])
+            {
+                const auto targetX = barX + barWidth * dbPosition(targetDb[i]);
+                g.setColour(colour.withAlpha(0.90f));
+                g.drawDashedLine(juce::Line<float>(targetX, barY - 7.0f,
+                                                   targetX, barY + 15.0f),
+                                 nullptr, 0, 1.6f);
+            }
 
             if (peakFresh[i])
             {
-                const auto fillW = barW * meterPosition(peakDb[i]);
-                g.setColour(static_cast<int>(i) == selected
-                    ? juce::Colour(accentColour) : juce::Colour(meterColour));
-                g.fillRoundedRectangle(barX, barY, fillW, 8.0f, 4.0f);
-            }
-
-            if (targetFresh[i])
-            {
-                const auto markerX = barX + barW * meterPosition(targetDb[i]);
+                const auto currentX = barX + barWidth * dbPosition(peakDb[i]);
+                g.setColour(colour.withAlpha(0.85f));
+                g.fillRoundedRectangle(barX, barY,
+                    juce::jmax(2.0f, currentX - barX), 8.0f, 4.0f);
                 g.setColour(juce::Colour(textColour));
-                g.drawLine(markerX, barY - 3.0f, markerX, barY + 11.0f, 1.4f);
+                g.fillEllipse(currentX - 5.0f, barY - 2.5f, 13.0f, 13.0f);
+                g.setColour(colour);
+                g.fillEllipse(currentX - 2.5f, barY, 8.0f, 8.0f);
             }
 
-            g.setColour(juce::Colour(textColour));
-            g.setFont(juce::Font(juce::FontOptions(9.5f)));
-            g.drawText(peakFresh[i] ? dbText(peakDb[i]) : "—",
-                       689, y, 75, rowHeight, juce::Justification::centredRight);
+            g.setColour(targetFresh[i] ? colour : juce::Colour(mutedColour));
+            g.setFont(juce::Font(juce::FontOptions(10.0f, juce::Font::bold)));
+            g.drawText(targetFresh[i] ? juce::String(targetDb[i], 1)
+                                      : "—",
+                       826, y + 5, 72, 24, juce::Justification::centredRight);
 
-            const auto delta = deviationDb[i];
             const auto deltaColour = !targetFresh[i] || !peakFresh[i]
                 ? juce::Colour(mutedColour)
-                : std::abs(delta) <= 1.0f ? juce::Colour(meterColour)
-                : juce::Colour(accentColour);
+                : std::abs(deviationDb[i]) <= 1.0f
+                    ? juce::Colour(greenColour)
+                    : std::abs(deviationDb[i]) <= 3.0f
+                        ? juce::Colour(yellowColour)
+                        : juce::Colour(warningColour);
             g.setColour(deltaColour);
-            g.drawText(targetFresh[i] && peakFresh[i] ? signedDb(delta) : "—",
-                       775, y, 72, rowHeight, juce::Justification::centredRight);
+            g.drawText(targetFresh[i] && peakFresh[i]
+                ? signedDb(deviationDb[i]) : "—",
+                902, y + 5, 52, 24, juce::Justification::centredRight);
         }
     }
     else
     {
         const auto i = static_cast<std::size_t>(selected);
-        const auto left = 55;
-        const auto right = getWidth() - 55;
+        const auto colour = elementColour(i);
 
-        g.setColour(juce::Colour(accentColour));
-        g.setFont(juce::Font(juce::FontOptions(18.0f, juce::Font::bold)));
-        g.drawText(gainzero::elements[i].name, left, 418, right - left, 32,
+        g.setColour(colour);
+        g.setFont(juce::Font(juce::FontOptions(26.0f, juce::Font::bold)));
+        g.drawText(gainzero::elements[i].name, 90, 490, 820, 42,
                    juce::Justification::centred);
 
         g.setColour(juce::Colour(mutedColour));
-        g.setFont(juce::Font(juce::FontOptions(9.0f, juce::Font::bold)));
-        g.drawText("CURRENT PEAK", left, 464, 230, 18, juce::Justification::centred);
-        g.drawText("TARGET", getWidth() / 2 - 115, 464, 230, 18,
+        g.setFont(juce::Font(juce::FontOptions(11.0f, juce::Font::bold)));
+        g.drawText("PICO ACTUAL", 95, 555, 220, 20, juce::Justification::centred);
+        g.drawText("ALVO RECOMENDADO", 390, 555, 220, 20,
                    juce::Justification::centred);
-        g.drawText("DEVIATION", right - 230, 464, 230, 18,
-                   juce::Justification::centred);
+        g.drawText("DESVIO", 690, 555, 220, 20, juce::Justification::centred);
 
         g.setColour(juce::Colour(textColour));
-        g.setFont(juce::Font(juce::FontOptions(27.0f, juce::Font::bold)));
+        g.setFont(juce::Font(juce::FontOptions(31.0f, juce::Font::bold)));
         g.drawText(peakFresh[i] ? dbText(peakDb[i]) : "—",
-                   left, 482, 230, 48, juce::Justification::centred);
+                   95, 580, 220, 50, juce::Justification::centred);
 
-        g.setColour(juce::Colour(accentColour));
+        g.setColour(colour);
         g.drawText(targetFresh[i] ? dbText(targetDb[i]) : "—",
-                   getWidth() / 2 - 115, 482, 230, 48,
-                   juce::Justification::centred);
+                   390, 580, 220, 50, juce::Justification::centred);
 
-        const auto deltaColour = !peakFresh[i] || !targetFresh[i]
+        const auto deltaColour = !targetFresh[i] || !peakFresh[i]
             ? juce::Colour(mutedColour)
-            : std::abs(deviationDb[i]) <= 1.0f ? juce::Colour(meterColour)
-            : juce::Colour(warningColour);
+            : std::abs(deviationDb[i]) <= 1.0f
+                ? juce::Colour(greenColour)
+                : juce::Colour(warningColour);
         g.setColour(deltaColour);
-        g.drawText(peakFresh[i] && targetFresh[i] ? signedDb(deviationDb[i]) : "—",
-                   right - 230, 482, 230, 48, juce::Justification::centred);
+        g.drawText(targetFresh[i] && peakFresh[i]
+            ? signedDb(deviationDb[i]) : "—",
+            690, 580, 220, 50, juce::Justification::centred);
 
-        const float barX = 105.0f;
-        const float barY = 562.0f;
-        const float barW = static_cast<float>(getWidth() - 210);
-        g.setColour(juce::Colour(0xff303946));
-        g.fillRoundedRectangle(barX, barY, barW, 16.0f, 8.0f);
+        const juce::Rectangle<float> bar(95.0f, 700.0f, 820.0f, 22.0f);
+        g.setColour(juce::Colour(0xff26343d));
+        g.fillRoundedRectangle(bar, 11.0f);
 
         if (peakFresh[i])
         {
-            g.setColour(juce::Colour(meterColour));
-            g.fillRoundedRectangle(barX, barY,
-                barW * meterPosition(peakDb[i]), 16.0f, 8.0f);
+            g.setColour(colour);
+            g.fillRoundedRectangle(bar.withWidth(bar.getWidth()
+                * dbPosition(peakDb[i])), 11.0f);
         }
-
         if (targetFresh[i])
         {
-            const auto markerX = barX + barW * meterPosition(targetDb[i]);
+            const auto markerX = bar.getX() + bar.getWidth() * dbPosition(targetDb[i]);
             g.setColour(juce::Colour(textColour));
-            g.drawLine(markerX, barY - 7.0f, markerX, barY + 23.0f, 2.0f);
+            g.drawLine(markerX, bar.getY() - 12.0f,
+                       markerX, bar.getBottom() + 12.0f, 2.0f);
         }
 
         g.setColour(juce::Colour(mutedColour));
-        g.setFont(juce::Font(juce::FontOptions(9.0f)));
-        g.drawText("-48 dBFS", static_cast<int>(barX), 589, 90, 18,
+        g.setFont(juce::Font(juce::FontOptions(10.0f)));
+        g.drawText("-36 dBFS", 95, 732, 100, 18,
                    juce::Justification::centredLeft);
-        g.drawText("+6 dBFS", static_cast<int>(barX + barW - 90), 589, 90, 18,
+        g.drawText("0 dBFS", 815, 732, 100, 18,
                    juce::Justification::centredRight);
     }
 
-    g.setColour(juce::Colour(0xff718092));
-    g.setFont(juce::Font(juce::FontOptions(8.5f)));
-    g.drawText("TRANSPARENT METERING  •  NO AUDIO PROCESSING  •  UI UPDATE 30 Hz",
-               48, 660, 700, 16, juce::Justification::centredLeft);
-    g.drawText(mode == 0 ? "MANUAL" : "SIDECHAIN",
-               760, 660, 86, 16, juce::Justification::centredRight);
+    // Stereo L/R peak meter, driven by the actual main input channels.
+    g.setColour(juce::Colour(textColour));
+    g.setFont(juce::Font(juce::FontOptions(15.0f, juce::Font::bold)));
+    g.drawText("PICO", 1005, 398, 105, 22, juce::Justification::centred);
+    g.setColour(juce::Colour(mutedColour));
+    g.setFont(juce::Font(juce::FontOptions(11.0f, juce::Font::bold)));
+    g.drawText("L", 1012, 430, 42, 18, juce::Justification::centred);
+    g.drawText("R", 1060, 430, 42, 18, juce::Justification::centred);
+
+    drawPeakMeter(g, leftDb, { 1016.0f, 456.0f, 34.0f, 350.0f }, inputFresh);
+    drawPeakMeter(g, rightDb, { 1064.0f, 456.0f, 34.0f, 350.0f }, inputFresh);
+
+    g.setColour(juce::Colour(mutedColour));
+    g.setFont(juce::Font(juce::FontOptions(9.0f)));
+    g.drawText(inputFresh ? dbText(inputDb) : "—",
+               1000, 815, 115, 22, juce::Justification::centred);
+
+    drawElementList(g, selected);
+
+    // Footer and product identity.
+    g.setColour(juce::Colour(0xff1b4a43));
+    g.fillRoundedRectangle(25.0f, 890.0f, 1390.0f, 2.0f, 1.0f);
+    g.setColour(juce::Colour(greenColour));
+    g.setFont(juce::Font(juce::FontOptions(24.0f, juce::Font::bold)));
+    g.drawText("〽  GAINZERO", 48, 905, 260, 38,
+               juce::Justification::centredLeft);
+
+    g.setColour(juce::Colour(mutedColour));
+    g.setFont(juce::Font(juce::FontOptions(11.0f)));
+    const auto statusText = !inputFresh ? "A aguardar sinal de áudio"
+        : mode == 1 && !targetFresh[static_cast<std::size_t>(selected)]
+            ? "Ligue o Kick ao bus Sidechain para receber a referência"
+            : "Níveis visíveis  •  selecção destaca o elemento  •  alvos acompanham o Kick";
+    g.drawText(statusText, 360, 910, 700, 25,
+               juce::Justification::centred);
+
+    g.setColour(juce::Colour(greenColour));
+    g.drawRoundedRectangle(1190.0f, 902.0f, 68.0f, 31.0f, 5.0f, 1.4f);
+    g.setColour(juce::Colour(textColour));
+    g.setFont(juce::Font(juce::FontOptions(13.0f, juce::Font::bold)));
+    g.drawText("VST3", 1190, 902, 68, 31, juce::Justification::centred);
+
+    g.setColour(juce::Colour(greenColour));
+    g.setFont(juce::Font(juce::FontOptions(17.0f, juce::Font::bold)));
+    g.drawText("X", 1280, 899, 34, 34, juce::Justification::centred);
+    g.setColour(juce::Colour(textColour));
+    g.setFont(juce::Font(juce::FontOptions(10.0f, juce::Font::bold)));
+    g.drawText("X-Skwad Muzik", 1313, 905, 95, 24,
+               juce::Justification::centredLeft);
 }
 
 void GainZero2AudioProcessorEditor::resized()
 {
-    title.setBounds(48, 22, 360, 38);
-    subtitle.setBounds(50, 60, 590, 18);
+    const auto sx = static_cast<float>(getWidth()) / designWidth;
+    const auto sy = static_cast<float>(getHeight()) / designHeight;
+    const auto setScaledBounds = [sx, sy](juce::Component& component,
+                                          int x, int y, int w, int h)
+    {
+        component.setBounds(juce::roundToInt(x * sx),
+                            juce::roundToInt(y * sy),
+                            juce::roundToInt(w * sx),
+                            juce::roundToInt(h * sy));
+    };
 
-    inputMeter.setBounds(48, 122, 370, 25);
-    referenceMeter.setBounds(480, 122, 370, 25);
+    setScaledBounds(title, 55, 20, 285, 52);
+    setScaledBounds(subtitle, 58, 70, 600, 22);
+    setScaledBounds(byline, 1120, 30, 285, 25);
 
-    modeLabel.setBounds(58, 188, 360, 16);
-    modeBox.setBounds(58, 207, 360, 34);
+    setScaledBounds(referenceTitle, 588, 142, 420, 20);
+    setScaledBounds(referenceValue, 590, 171, 285, 55);
+    setScaledBounds(inputTitle, 1078, 142, 310, 20);
+    setScaledBounds(inputValue, 1078, 176, 315, 50);
 
-    viewLabel.setBounds(466, 188, 360, 16);
-    viewBox.setBounds(466, 207, 360, 34);
+    setScaledBounds(elementLabel, 50, 289, 400, 18);
+    setScaledBounds(elementBox, 50, 310, 565, 36);
+    setScaledBounds(groupLabel, 720, 289, 490, 18);
+    setScaledBounds(groupSlider, 720, 310, 660, 36);
 
-    elementLabel.setBounds(58, 263, 360, 16);
-    elementBox.setBounds(58, 282, 360, 30);
+    setScaledBounds(manualButton, 48, 158, 226, 38);
+    setScaledBounds(sidechainButton, 284, 158, 226, 38);
+    setScaledBounds(compareButton, 48, 226, 226, 30);
+    setScaledBounds(focusButton, 284, 226, 226, 30);
+}
 
-    groupLabel.setBounds(466, 263, 360, 16);
-    groupSlider.setBounds(466, 282, 360, 30);
+void GainZero2AudioProcessorEditor::mouseDown(const juce::MouseEvent& event)
+{
+    const auto x = event.position.x * static_cast<float>(designWidth)
+        / static_cast<float>(getWidth());
+    const auto y = event.position.y * static_cast<float>(designHeight)
+        / static_cast<float>(getHeight());
+
+    // The right-hand element list is also a direct selector.
+    if (x >= 1150.0f && x <= 1410.0f && y >= 442.0f && y < 852.0f)
+    {
+        const auto index = juce::jlimit(0, static_cast<int>(gainzero::elementCount) - 1,
+            static_cast<int>((y - 442.0f) / 41.0f));
+
+        if (auto* parameter = processor.parameters.getParameter("element"))
+            parameter->setValueNotifyingHost(
+                parameter->convertTo0to1(static_cast<float>(index)));
+    }
 }
 
 void GainZero2AudioProcessorEditor::timerCallback()

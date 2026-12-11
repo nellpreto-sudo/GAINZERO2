@@ -16,6 +16,7 @@ public:
 
     void paint(juce::Graphics&) override;
     void resized() override;
+    void mouseDown(const juce::MouseEvent&) override;
 
 private:
     using ComboAttachment = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
@@ -25,26 +26,31 @@ private:
     void configureCombo(juce::ComboBox& box, const juce::StringArray& items);
     void refreshMeters();
     void resetMeterHistory() noexcept;
+    void setChoiceParameter(const char* parameterId, int choice);
+    void styleButton(juce::TextButton& button);
+    void drawElementList(juce::Graphics& g, int selected);
     static juce::String dbText(float value);
 
     GainZero2AudioProcessor& processor;
 
+    juce::TextButton manualButton { "MANUAL INTELIGENTE" };
+    juce::TextButton sidechainButton { "SIDECHAIN" };
+    juce::TextButton compareButton { "COMPARAR TODOS" };
+    juce::TextButton focusButton { "FOCO INDIVIDUAL" };
+
     juce::Label title;
     juce::Label subtitle;
-    juce::Label inputMeter;
-    juce::Label referenceMeter;
-    juce::Label modeLabel;
-    juce::Label viewLabel;
+    juce::Label byline;
+    juce::Label referenceTitle;
+    juce::Label referenceValue;
+    juce::Label inputTitle;
+    juce::Label inputValue;
     juce::Label elementLabel;
     juce::Label groupLabel;
 
-    juce::ComboBox modeBox;
-    juce::ComboBox viewBox;
     juce::ComboBox elementBox;
     juce::Slider groupSlider;
 
-    std::unique_ptr<ComboAttachment> modeAttachment;
-    std::unique_ptr<ComboAttachment> viewAttachment;
     std::unique_ptr<ComboAttachment> elementAttachment;
     std::unique_ptr<SliderAttachment> groupAttachment;
 
@@ -64,6 +70,8 @@ private:
     std::uint32_t inputLastSeenMs = 0;
     bool inputFresh = false;
     float inputDb = -100.0f;
+    float leftDb = -100.0f;
+    float rightDb = -100.0f;
 
     int lastMode = -1;
     int lastGroup = -1;

@@ -44,6 +44,16 @@ public:
         return gainzero::peakToDbfs(inputPeak.load(std::memory_order_relaxed));
     }
 
+    float getLeftPeakDbfs() const noexcept
+    {
+        return gainzero::peakToDbfs(leftPeak.load(std::memory_order_relaxed));
+    }
+
+    float getRightPeakDbfs() const noexcept
+    {
+        return gainzero::peakToDbfs(rightPeak.load(std::memory_order_relaxed));
+    }
+
     std::uint64_t getInputSequence() const noexcept
     {
         return inputSequence.load(std::memory_order_acquire);
@@ -62,6 +72,8 @@ public:
 
 private:
     std::atomic<float> inputPeak { 0.0f };
+    std::atomic<float> leftPeak { 0.0f };
+    std::atomic<float> rightPeak { 0.0f };
     std::atomic<std::uint64_t> inputSequence { 0 };
     std::atomic<float> referencePeak { 0.0f };
     std::atomic<bool> referenceAvailable { false };

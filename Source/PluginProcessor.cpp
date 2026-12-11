@@ -73,6 +73,8 @@ GainZero2AudioProcessor::createParameterLayout()
 void GainZero2AudioProcessor::prepareToPlay(double, int)
 {
     inputPeak.store(0.0f, std::memory_order_relaxed);
+    leftPeak.store(0.0f, std::memory_order_relaxed);
+    rightPeak.store(0.0f, std::memory_order_relaxed);
     inputSequence.store(0, std::memory_order_relaxed);
     referencePeak.store(0.0f, std::memory_order_relaxed);
     referenceAvailable.store(false, std::memory_order_relaxed);
@@ -106,7 +108,21 @@ void GainZero2AudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
     // Transparent analyser: the main audio buffer is measured, never changed.
     const auto mainInput = getBusBuffer(buffer, true, 0);
     const auto mainPeak = measurePeak(mainInput);
+    const auto samples = mainInput.getNumSamples();
+
+    float left = 0.0f;
+    float right = 0.0f;
+    if (samples > 0 && mainInput.getNumChannels() > 0)
+    {
+        left = mainInput.getMagnitude(0, 0, samples);
+        right = mainInput.getNumChannels() > 1
+            ? mainInput.getMagnitude(1, 0, samples)
+            : left;
+    }
+
     inputPeak.store(mainPeak, std::memory_order_relaxed);
+    leftPeak.store(left, std::memory_order_relaxed);
+    rightPeak.store(right, std::memory_order_relaxed);
     inputSequence.fetch_add(1, std::memory_order_release);
 
     const auto selectedMode = static_cast<int>(readParameter(parameters, modeId));
