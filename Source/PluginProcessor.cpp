@@ -31,6 +31,16 @@ float measurePeak(const juce::AudioBuffer<float>& buffer) noexcept
 
     return peak;
 }
+
+void updateAtomicPeakHold(std::atomic<float>& destination, float value) noexcept
+{
+    auto previous = destination.load(std::memory_order_relaxed);
+    while (value > previous
+        && !destination.compare_exchange_weak(previous, value,
+            std::memory_order_relaxed, std::memory_order_relaxed))
+    {
+    }
+}
 }
 
 GainZero2AudioProcessor::GainZero2AudioProcessor()
@@ -72,9 +82,12 @@ GainZero2AudioProcessor::createParameterLayout()
 
 void GainZero2AudioProcessor::prepareToPlay(double, int)
 {
-    inputPeak.store(0.0f, std::memory_order_relaxed);
-    leftPeak.store(0.0f, std::memory_order_relaxed);
-    rightPeak.store(0.0f, std::memory_order_relaxed);
+    inputPeakHold.store(0.0f, std::memory_order_relaxed);
+    leftPeakHold.store(0.0f, std::memory_order_relaxed);
+    rightPeakHold.store(0.0f, std::memory_order_relaxed);
+    inputHoldGeneration.store(
+        gainzero::ReferenceBus::instance().getHoldGeneration(),
+        std::memory_order_relaxed);
     inputSequence.store(0, std::memory_order_relaxed);
     referencePeak.store(0.0f, std::memory_order_relaxed);
     referenceAvailable.store(false, std::memory_order_relaxed);
@@ -120,10 +133,23 @@ void GainZero2AudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
             : left;
     }
 
-    inputPeak.store(mainPeak, std::memory_order_relaxed);
-    leftPeak.store(left, std::memory_order_relaxed);
-    rightPeak.store(right, std::memory_order_relaxed);
-    inputSequence.fetch_add(1, std::memory_order_release);
+    auto& registry = gainzero::ReferenceBus::instance();
+    const auto holdGeneration = registry.getHoldGeneration();
+    if (inputHoldGeneration.load(std::memory_order_relaxed) != holdGeneration)
+    {
+        inputPeakHold.store(0.0f, std::memory_order_relaxed);
+        leftPeakHold.store(0.0f, std::memory_order_relaxed);
+        rightPeakHold.store(0.0f, std::memory_order_relaxed);
+        inputHoldGeneration.store(holdGeneration, std::memory_order_release);
+    }
+
+    if (mainPeak >= gainzero::minimumHeldPeak)
+    {
+        updateAtomicPeakHold(inputPeakHold, mainPeak);
+        updateAtomicPeakHold(leftPeakHold, left);
+        updateAtomicPeakHold(rightPeakHold, right);
+        inputSequence.fetch_add(1, std::memory_order_release);
+    }
 
     const auto selectedMode = static_cast<int>(readParameter(parameters, modeId));
     const auto selectedElement = juce::jlimit(
@@ -135,7 +161,6 @@ void GainZero2AudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
             readParameter(parameters, groupId))) - 1);
 
     const auto elementIndex = static_cast<std::size_t>(selectedElement);
-    auto& registry = gainzero::ReferenceBus::instance();
 
     if (selectedMode == static_cast<int>(Mode::ManualIntelligent))
     {

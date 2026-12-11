@@ -71,9 +71,10 @@ public:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
 private:
-    std::atomic<float> inputPeak { 0.0f };
-    std::atomic<float> leftPeak { 0.0f };
-    std::atomic<float> rightPeak { 0.0f };
+    std::atomic<float> inputPeakHold { 0.0f };
+    std::atomic<float> leftPeakHold { 0.0f };
+    std::atomic<float> rightPeakHold { 0.0f };
+    std::atomic<std::uint32_t> inputHoldGeneration { 0 };
     std::atomic<std::uint64_t> inputSequence { 0 };
     std::atomic<float> referencePeak { 0.0f };
     std::atomic<bool> referenceAvailable { false };

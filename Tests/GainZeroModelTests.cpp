@@ -30,6 +30,8 @@ int main()
     CHECK(std::fabs(peakToDbfs(2.0f) - 6.0206f) < 0.01f);
 
     auto& bus = ReferenceBus::instance();
+    bus.resetPeakHolds();
+
     auto snapshot = bus.readElementPeak(RegistryMode::Manual, 15, 0);
     CHECK(!snapshot.available);
 
@@ -39,19 +41,33 @@ int main()
     CHECK(snapshot.sequence > 0);
     CHECK(std::fabs(snapshot.linearPeak - 0.75f) < 0.0001f);
 
+    // Peak hold keeps the highest value instead of following fast level changes.
     const auto firstSequence = snapshot.sequence;
-    bus.publishElementPeak(RegistryMode::Manual, 15, 0, 2.0f);
+    bus.publishElementPeak(RegistryMode::Manual, 15, 0, 0.25f);
     snapshot = bus.readElementPeak(RegistryMode::Manual, 15, 0);
     CHECK(snapshot.sequence > firstSequence);
-    CHECK(std::fabs(snapshot.linearPeak - 2.0f) < 0.0001f);
-    CHECK(!bus.readElementPeak(RegistryMode::Manual, 14, 0).available);
-    CHECK(!bus.readElementPeak(RegistryMode::Manual, 16, 0).available);
+    CHECK(std::fabs(snapshot.linearPeak - 0.75f) < 0.0001f);
 
+    bus.publishElementPeak(RegistryMode::Manual, 15, 0, 2.0f);
+    snapshot = bus.readElementPeak(RegistryMode::Manual, 15, 0);
+    CHECK(std::fabs(snapshot.linearPeak - 2.0f) < 0.0001f);
+
+    // Silence, NaN and infinity never erase the last useful peak.
+    bus.publishElementPeak(RegistryMode::Manual, 15, 0, 0.0f);
+    bus.publishElementPeak(RegistryMode::Manual, 15, 0,
+                           std::numeric_limits<float>::quiet_NaN());
+    bus.publishElementPeak(RegistryMode::Manual, 15, 0,
+                           std::numeric_limits<float>::infinity());
+    snapshot = bus.readElementPeak(RegistryMode::Manual, 15, 0);
+    CHECK(snapshot.available);
+    CHECK(std::fabs(snapshot.linearPeak - 2.0f) < 0.0001f);
+
+    CHECK(!bus.readElementPeak(RegistryMode::Manual, 14, 0).available);
+
+    // A silent/uninitialised slot does not become a fake available reading.
     bus.publishElementPeak(RegistryMode::Manual, 15, 1,
                            std::numeric_limits<float>::quiet_NaN());
-    const auto sanitised = bus.readElementPeak(RegistryMode::Manual, 15, 1);
-    CHECK(sanitised.available);
-    CHECK(sanitised.linearPeak == 0.0f);
+    CHECK(!bus.readElementPeak(RegistryMode::Manual, 15, 1).available);
 
     // Mode namespaces are isolated.
     CHECK(!bus.readElementPeak(RegistryMode::Sidechain, 15, 0).available);
@@ -64,9 +80,23 @@ int main()
 
     CHECK(!bus.readSidechainReference(15, 0).available);
     bus.publishSidechainReference(15, 0, 0.5f);
+    bus.publishSidechainReference(15, 0, 0.3f);
     const auto sidechainReference = bus.readSidechainReference(15, 0);
     CHECK(sidechainReference.available);
     CHECK(std::fabs(sidechainReference.linearPeak - 0.5f) < 0.0001f);
+
+    // One click/reset clears peak holds for every mode and every reference group.
+    const auto previousGeneration = bus.getHoldGeneration();
+    bus.resetPeakHolds();
+    CHECK(bus.getHoldGeneration() != previousGeneration);
+    CHECK(!bus.readElementPeak(RegistryMode::Manual, 15, 0).available);
+    CHECK(!bus.readElementPeak(RegistryMode::Sidechain, 15, 0).available);
+    CHECK(!bus.readSidechainReference(15, 0).available);
+
+    bus.publishElementPeak(RegistryMode::Manual, 15, 0, 0.4f);
+    snapshot = bus.readElementPeak(RegistryMode::Manual, 15, 0);
+    CHECK(snapshot.available);
+    CHECK(std::fabs(snapshot.linearPeak - 0.4f) < 0.0001f);
 
     return 0;
 }

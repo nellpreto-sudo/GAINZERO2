@@ -74,12 +74,12 @@ void drawPill(juce::Graphics& g, juce::Rectangle<float> bounds,
 }
 
 void drawPeakMeter(juce::Graphics& g, float db,
-                   juce::Rectangle<float> bounds, bool fresh)
+                   juce::Rectangle<float> bounds, bool available, bool fresh)
 {
     constexpr int segments = 28;
     constexpr float gap = 3.0f;
     const float segmentHeight = (bounds.getHeight() - gap * (segments - 1)) / segments;
-    const float amount = fresh ? dbPosition(db) : 0.0f;
+    const float amount = available ? dbPosition(db) : 0.0f;
     const int lit = juce::roundToInt(amount * segments);
 
     for (int n = 0; n < segments; ++n)
@@ -95,7 +95,7 @@ void drawPeakMeter(juce::Graphics& g, float db,
             const auto colour = n > 24 ? juce::Colour(warningColour)
                 : n > 20 ? juce::Colour(yellowColour)
                 : juce::Colour(greenColour);
-            g.setColour(colour);
+            g.setColour(fresh ? colour : colour.withAlpha(0.35f));
             g.fillRoundedRectangle(segment, 2.0f);
         }
     }
@@ -107,10 +107,10 @@ GainZero2AudioProcessorEditor::GainZero2AudioProcessorEditor(
     : AudioProcessorEditor(&p), processor(p)
 {
     setResizable(true, true);
-    setResizeLimits(960, 640, 1920, 1280);
+    setResizeLimits(900, 600, 1800, 1200);
     if (auto* editorBounds = getConstrainer())
         editorBounds->setFixedAspectRatio(1.5);
-    setSize(1200, 800);
+    setSize(1080, 720);
 
     title.setText("GAINZERO", juce::dontSendNotification);
     title.setJustificationType(juce::Justification::centredLeft);
@@ -156,6 +156,22 @@ GainZero2AudioProcessorEditor::GainZero2AudioProcessorEditor(
         names.add(element.name);
     configureCombo(elementBox, names);
 
+    configureCombo(uiScaleBox,
+        { "65%", "70%", "75%", "80%", "90%", "100%", "110%", "120%", "125%", "CUSTOM" });
+    uiScaleBox.setSelectedId(3, juce::dontSendNotification);
+    uiScaleBox.onChange = [this]
+    {
+        constexpr std::array<int, 9> scales {{ 65, 70, 75, 80, 90, 100, 110, 120, 125 }};
+        const auto id = uiScaleBox.getSelectedId();
+        if (id >= 1 && id <= static_cast<int>(scales.size()))
+        {
+            const auto scale = static_cast<float>(scales[static_cast<std::size_t>(id - 1)])
+                / 100.0f;
+            setSize(juce::roundToInt(designWidth * scale),
+                    juce::roundToInt(designHeight * scale));
+        }
+    };
+
     groupSlider.setSliderStyle(juce::Slider::LinearHorizontal);
     groupSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 58, 26);
     groupSlider.setRange(1, 16, 1);
@@ -171,6 +187,19 @@ GainZero2AudioProcessorEditor::GainZero2AudioProcessorEditor(
     styleButton(sidechainButton);
     styleButton(compareButton);
     styleButton(focusButton);
+    styleButton(resetButton);
+
+    resetButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff39232a));
+    resetButton.setColour(juce::TextButton::textColourOffId, juce::Colour(warningColour));
+    resetButton.onClick = [this]
+    {
+        auto& peakBus = gainzero::ReferenceBus::instance();
+        peakBus.resetPeakHolds();
+        resetMeterHistory();
+        lastHoldGeneration = peakBus.getHoldGeneration();
+        refreshMeters();
+        repaint();
+    };
 
     manualButton.onClick = [this] { setChoiceParameter("mode", 0); };
     sidechainButton.onClick = [this] { setChoiceParameter("mode", 1); };
@@ -229,6 +258,8 @@ void GainZero2AudioProcessorEditor::resetMeterHistory() noexcept
     targetDb.fill(-100.0f);
     referenceDb.fill(-100.0f);
     deviationDb.fill(0.0f);
+    peakAvailable.fill(false);
+    targetAvailable.fill(false);
     peakFresh.fill(false);
     targetFresh.fill(false);
     peakSequences.fill(0);
@@ -236,14 +267,20 @@ void GainZero2AudioProcessorEditor::resetMeterHistory() noexcept
     peakLastSeenMs.fill(0);
     referenceLastSeenMs.fill(0);
 
-    inputSequenceSeen = 0;
+    inputSequenceSeen = processor.getInputSequence();
     inputLastSeenMs = 0;
+    inputAvailable = false;
     inputFresh = false;
     inputDb = leftDb = rightDb = -100.0f;
+    lastHoldGeneration = gainzero::ReferenceBus::instance().getHoldGeneration();
 }
 
 void GainZero2AudioProcessorEditor::refreshMeters()
 {
+    auto& bus = gainzero::ReferenceBus::instance();
+    if (bus.getHoldGeneration() != lastHoldGeneration)
+        resetMeterHistory();
+
     const auto mode = juce::roundToInt(parameterValue(processor, "mode"));
     const auto view = juce::roundToInt(parameterValue(processor, "view"));
     const auto group = juce::jlimit(
@@ -267,16 +304,24 @@ void GainZero2AudioProcessorEditor::refreshMeters()
     if (inputSequence != inputSequenceSeen)
     {
         inputSequenceSeen = inputSequence;
-        inputLastSeenMs = now;
-        inputDb = processor.getInputPeakDbfs();
-        leftDb = processor.getLeftPeakDbfs();
-        rightDb = processor.getRightPeakDbfs();
+        const auto inputLinear = processor.getInputPeakLinear();
+        if (inputLinear >= gainzero::minimumHeldPeak)
+        {
+            inputAvailable = true;
+            inputLastSeenMs = now;
+            inputDb = juce::jmax(inputDb, gainzero::peakToDbfs(inputLinear));
+
+            const auto leftLinear = processor.getLeftPeakLinear();
+            const auto rightLinear = processor.getRightPeakLinear();
+            if (leftLinear >= gainzero::minimumHeldPeak)
+                leftDb = juce::jmax(leftDb, gainzero::peakToDbfs(leftLinear));
+            if (rightLinear >= gainzero::minimumHeldPeak)
+                rightDb = juce::jmax(rightDb, gainzero::peakToDbfs(rightLinear));
+        }
     }
 
-    inputFresh = inputSequenceSeen != 0
+    inputFresh = inputAvailable
         && static_cast<std::uint32_t>(now - inputLastSeenMs) <= staleAfterMs;
-
-    auto& bus = gainzero::ReferenceBus::instance();
     const auto registryMode = mode == 0
         ? gainzero::RegistryMode::Manual
         : gainzero::RegistryMode::Sidechain;
@@ -286,14 +331,18 @@ void GainZero2AudioProcessorEditor::refreshMeters()
         const auto peak = bus.readElementPeak(
             registryMode, static_cast<std::uint32_t>(group), i);
 
-        if (peak.available && peak.sequence != peakSequences[i])
+        if (peak.available)
         {
-            peakSequences[i] = peak.sequence;
-            peakLastSeenMs[i] = now;
-            peakDb[i] = gainzero::peakToDbfs(peak.linearPeak);
+            peakAvailable[i] = true;
+            if (peak.sequence != peakSequences[i])
+            {
+                peakSequences[i] = peak.sequence;
+                peakLastSeenMs[i] = now;
+                peakDb[i] = gainzero::peakToDbfs(peak.linearPeak);
+            }
         }
 
-        peakFresh[i] = peakSequences[i] != 0
+        peakFresh[i] = peakAvailable[i]
             && static_cast<std::uint32_t>(now - peakLastSeenMs[i]) <= staleAfterMs;
 
         gainzero::PeakSnapshot reference;
@@ -309,29 +358,26 @@ void GainZero2AudioProcessorEditor::refreshMeters()
                 static_cast<std::uint32_t>(group), i);
         }
 
-        if (reference.available && reference.sequence != referenceSequences[i])
+        if (reference.available)
         {
-            referenceSequences[i] = reference.sequence;
-            referenceLastSeenMs[i] = now;
-            referenceDb[i] = gainzero::peakToDbfs(reference.linearPeak);
+            targetAvailable[i] = true;
+            if (reference.sequence != referenceSequences[i])
+            {
+                referenceSequences[i] = reference.sequence;
+                referenceLastSeenMs[i] = now;
+                referenceDb[i] = gainzero::peakToDbfs(reference.linearPeak);
+            }
         }
 
-        const bool referenceFresh = referenceSequences[i] != 0
+        targetFresh[i] = targetAvailable[i]
             && static_cast<std::uint32_t>(now - referenceLastSeenMs[i]) <= staleAfterMs;
 
-        targetFresh[i] = referenceFresh;
-        if (referenceFresh)
+        if (targetAvailable[i])
         {
             const auto element = static_cast<gainzero::ElementId>(i);
             targetDb[i] = gainzero::calculateTargetDb(
                 referenceDb[i], gainzero::getTargetOffsetDb(element));
-            deviationDb[i] = peakFresh[i] ? peakDb[i] - targetDb[i] : 0.0f;
-        }
-        else
-        {
-            targetDb[i] = -100.0f;
-            referenceDb[i] = -100.0f;
-            deviationDb[i] = 0.0f;
+            deviationDb[i] = peakAvailable[i] ? peakDb[i] - targetDb[i] : 0.0f;
         }
     }
 
@@ -339,11 +385,18 @@ void GainZero2AudioProcessorEditor::refreshMeters()
         0, static_cast<int>(gainzero::elementCount) - 1,
         juce::roundToInt(parameterValue(processor, "element"))));
 
-    const auto refText = targetFresh[selected]
+    const auto refText = targetAvailable[selected]
         ? dbText(referenceDb[selected]) : "A aguardar sinal";
     referenceValue.setText(refText, juce::dontSendNotification);
-    inputValue.setText(inputFresh ? dbText(inputDb) : "A aguardar sinal",
+    inputValue.setText(inputAvailable ? dbText(inputDb) : "A aguardar sinal",
                        juce::dontSendNotification);
+}
+
+bool GainZero2AudioProcessorEditor::targetReached(std::size_t index) const noexcept
+{
+    return index < gainzero::elementCount
+        && peakAvailable[index] && targetAvailable[index]
+        && std::abs(deviationDb[index]) <= 1.0f;
 }
 
 void GainZero2AudioProcessorEditor::drawElementList(juce::Graphics& g,
@@ -390,18 +443,34 @@ void GainZero2AudioProcessorEditor::drawElementList(juce::Graphics& g,
 
         g.setColour(juce::Colour(mutedColour));
         g.setFont(juce::Font(juce::FontOptions(9.5f)));
-        const auto targetText = targetFresh[i]
+        const auto targetText = targetAvailable[i]
             ? "Alvo: " + juce::String(targetDb[i], 1) + " dB"
             : "Alvo: —";
         g.drawText(targetText, 1187, y + 21, 133, 14,
                    juce::Justification::centredLeft);
 
-        g.setColour(peakFresh[i] ? juce::Colour(textColour)
-                                 : juce::Colour(mutedColour));
+        g.setColour(peakAvailable[i]
+            ? (peakFresh[i] ? juce::Colour(textColour) : juce::Colour(mutedColour))
+            : juce::Colour(0xff46525b));
         g.setFont(juce::Font(juce::FontOptions(10.0f, juce::Font::bold)));
-        g.drawText(peakFresh[i] ? juce::String(peakDb[i], 1) + " dB"
-                                : "—",
-                   1320, y + 10, 78, 20, juce::Justification::centredRight);
+        g.drawText(peakAvailable[i] ? juce::String(peakDb[i], 1) + " dB"
+                                    : "—",
+                   1305, y + 10, 78, 20, juce::Justification::centredRight);
+
+        const auto reached = targetReached(i);
+        const auto glow = 0.35f + 0.65f
+            * (0.5f + 0.5f * std::sin(targetPulsePhase));
+        if (reached)
+        {
+            g.setColour(juce::Colour(greenColour).withAlpha(0.22f * glow));
+            g.fillEllipse(1383.0f, static_cast<float>(y + 6), 25.0f, 25.0f);
+        }
+        g.setColour(reached ? juce::Colour(greenColour).withAlpha(glow)
+                            : juce::Colour(0xff38464f));
+        g.fillEllipse(1390.0f, static_cast<float>(y + 13), 11.0f, 11.0f);
+        g.setColour(reached ? juce::Colour(textColour)
+                            : juce::Colour(panelColour));
+        g.drawEllipse(1390.0f, static_cast<float>(y + 13), 11.0f, 11.0f, 1.0f);
     }
 }
 
@@ -435,8 +504,11 @@ void GainZero2AudioProcessorEditor::paint(juce::Graphics& g)
 
     g.setColour(juce::Colour(textColour));
     g.setFont(juce::Font(juce::FontOptions(13.0f)));
-    g.drawText("by Nizzorhouxxy Beatz", 1120, 30, 285, 25,
+    g.drawText("by Nizzorhouxxy Beatz", 1120, 26, 285, 25,
                juce::Justification::centredRight);
+    g.setColour(juce::Colour(mutedColour));
+    g.setFont(juce::Font(juce::FontOptions(8.5f, juce::Font::bold)));
+    g.drawText("UI SIZE", 1180, 70, 75, 22, juce::Justification::centredRight);
 
     // Three live summary cards.
     drawPanel(g, { 25.0f, 126.0f, 520.0f, 140.0f });
@@ -521,8 +593,9 @@ void GainZero2AudioProcessorEditor::paint(juce::Graphics& g)
         g.drawText("ELEMENTO", 52, 443, 180, 18, juce::Justification::centredLeft);
         g.drawText("NÍVEL / PICO (dBFS)", 260, 443, 560, 18,
                    juce::Justification::centredLeft);
-        g.drawText("ALVO", 826, 443, 72, 18, juce::Justification::centredRight);
-        g.drawText("Δ", 910, 443, 48, 18, juce::Justification::centredRight);
+        g.drawText("ALVO", 816, 443, 65, 18, juce::Justification::centredRight);
+        g.drawText("Δ", 884, 443, 52, 18, juce::Justification::centredRight);
+        g.drawText("OK", 935, 443, 25, 18, juce::Justification::centred);
 
         constexpr int rowHeight = 39;
         constexpr int rowTop = 467;
@@ -572,7 +645,7 @@ void GainZero2AudioProcessorEditor::paint(juce::Graphics& g)
             g.fillRoundedRectangle(barX, barY, barWidth, 8.0f, 4.0f);
 
             // Fixed target line and current peak are separate visual layers.
-            if (targetFresh[i])
+            if (targetAvailable[i])
             {
                 const auto targetX = barX + barWidth * dbPosition(targetDb[i]);
                 g.setColour(colour.withAlpha(0.90f));
@@ -582,10 +655,10 @@ void GainZero2AudioProcessorEditor::paint(juce::Graphics& g)
                                  targetDashes, 2, 1.6f);
             }
 
-            if (peakFresh[i])
+            if (peakAvailable[i])
             {
                 const auto currentX = barX + barWidth * dbPosition(peakDb[i]);
-                g.setColour(colour.withAlpha(0.85f));
+                g.setColour(colour.withAlpha(peakFresh[i] ? 0.85f : 0.32f));
                 g.fillRoundedRectangle(barX, barY,
                     juce::jmax(2.0f, currentX - barX), 8.0f, 4.0f);
                 g.setColour(juce::Colour(textColour));
@@ -594,13 +667,13 @@ void GainZero2AudioProcessorEditor::paint(juce::Graphics& g)
                 g.fillEllipse(currentX - 2.5f, barY, 8.0f, 8.0f);
             }
 
-            g.setColour(targetFresh[i] ? colour : juce::Colour(mutedColour));
+            g.setColour(targetAvailable[i] ? colour : juce::Colour(mutedColour));
             g.setFont(juce::Font(juce::FontOptions(10.0f, juce::Font::bold)));
-            g.drawText(targetFresh[i] ? juce::String(targetDb[i], 1)
-                                      : "—",
-                       826, y + 5, 72, 24, juce::Justification::centredRight);
+            g.drawText(targetAvailable[i] ? juce::String(targetDb[i], 1)
+                                          : "—",
+                       816, y + 5, 65, 24, juce::Justification::centredRight);
 
-            const auto deltaColour = !targetFresh[i] || !peakFresh[i]
+            const auto deltaColour = !targetAvailable[i] || !peakAvailable[i]
                 ? juce::Colour(mutedColour)
                 : std::abs(deviationDb[i]) <= 1.0f
                     ? juce::Colour(greenColour)
@@ -608,9 +681,24 @@ void GainZero2AudioProcessorEditor::paint(juce::Graphics& g)
                         ? juce::Colour(yellowColour)
                         : juce::Colour(warningColour);
             g.setColour(deltaColour);
-            g.drawText(targetFresh[i] && peakFresh[i]
+            g.drawText(targetAvailable[i] && peakAvailable[i]
                 ? signedDb(deviationDb[i]) : "—",
-                902, y + 5, 52, 24, juce::Justification::centredRight);
+                884, y + 5, 52, 24, juce::Justification::centredRight);
+
+            const auto reached = targetReached(i);
+            const auto glow = 0.35f + 0.65f
+                * (0.5f + 0.5f * std::sin(targetPulsePhase));
+            if (reached)
+            {
+                g.setColour(juce::Colour(greenColour).withAlpha(0.24f * glow));
+                g.fillEllipse(934.0f, static_cast<float>(y + 3), 24.0f, 24.0f);
+            }
+            g.setColour(reached ? juce::Colour(greenColour).withAlpha(glow)
+                                : juce::Colour(0xff38464f));
+            g.fillEllipse(940.0f, static_cast<float>(y + 10), 12.0f, 12.0f);
+            g.setColour(reached ? juce::Colour(textColour)
+                                : juce::Colour(panelColour));
+            g.drawEllipse(940.0f, static_cast<float>(y + 10), 12.0f, 12.0f, 1.0f);
         }
     }
     else
@@ -632,34 +720,54 @@ void GainZero2AudioProcessorEditor::paint(juce::Graphics& g)
 
         g.setColour(juce::Colour(textColour));
         g.setFont(juce::Font(juce::FontOptions(31.0f, juce::Font::bold)));
-        g.drawText(peakFresh[i] ? dbText(peakDb[i]) : "—",
+        g.drawText(peakAvailable[i] ? dbText(peakDb[i]) : "—",
                    95, 580, 220, 50, juce::Justification::centred);
 
         g.setColour(colour);
-        g.drawText(targetFresh[i] ? dbText(targetDb[i]) : "—",
+        g.drawText(targetAvailable[i] ? dbText(targetDb[i]) : "—",
                    390, 580, 220, 50, juce::Justification::centred);
 
-        const auto deltaColour = !targetFresh[i] || !peakFresh[i]
+        const auto deltaColour = !targetAvailable[i] || !peakAvailable[i]
             ? juce::Colour(mutedColour)
             : std::abs(deviationDb[i]) <= 1.0f
                 ? juce::Colour(greenColour)
                 : juce::Colour(warningColour);
         g.setColour(deltaColour);
-        g.drawText(targetFresh[i] && peakFresh[i]
+        g.drawText(targetAvailable[i] && peakAvailable[i]
             ? signedDb(deviationDb[i]) : "—",
             690, 580, 220, 50, juce::Justification::centred);
+
+        const auto reached = targetReached(i);
+        const auto glow = 0.35f + 0.65f
+            * (0.5f + 0.5f * std::sin(targetPulsePhase));
+        if (reached)
+        {
+            g.setColour(juce::Colour(greenColour).withAlpha(0.25f * glow));
+            g.fillEllipse(816.0f, 542.0f, 42.0f, 42.0f);
+        }
+        g.setColour(reached ? juce::Colour(greenColour).withAlpha(glow)
+                            : juce::Colour(0xff38464f));
+        g.fillEllipse(828.0f, 554.0f, 18.0f, 18.0f);
+        g.setColour(reached ? juce::Colour(textColour)
+                            : juce::Colour(panelColour));
+        g.drawEllipse(828.0f, 554.0f, 18.0f, 18.0f, 1.5f);
+        g.setColour(reached ? juce::Colour(greenColour)
+                            : juce::Colour(mutedColour));
+        g.setFont(juce::Font(juce::FontOptions(10.0f, juce::Font::bold)));
+        g.drawText(reached ? "ALVO ATINGIDO" : "A AJUSTAR",
+                   690, 640, 220, 20, juce::Justification::centred);
 
         const juce::Rectangle<float> bar(95.0f, 700.0f, 820.0f, 22.0f);
         g.setColour(juce::Colour(0xff26343d));
         g.fillRoundedRectangle(bar, 11.0f);
 
-        if (peakFresh[i])
+        if (peakAvailable[i])
         {
-            g.setColour(colour);
+            g.setColour(colour.withAlpha(peakFresh[i] ? 1.0f : 0.32f));
             g.fillRoundedRectangle(bar.withWidth(bar.getWidth()
                 * dbPosition(peakDb[i])), 11.0f);
         }
-        if (targetFresh[i])
+        if (targetAvailable[i])
         {
             const auto markerX = bar.getX() + bar.getWidth() * dbPosition(targetDb[i]);
             g.setColour(juce::Colour(textColour));
@@ -684,12 +792,14 @@ void GainZero2AudioProcessorEditor::paint(juce::Graphics& g)
     g.drawText("L", 1012, 430, 42, 18, juce::Justification::centred);
     g.drawText("R", 1060, 430, 42, 18, juce::Justification::centred);
 
-    drawPeakMeter(g, leftDb, { 1016.0f, 456.0f, 34.0f, 350.0f }, inputFresh);
-    drawPeakMeter(g, rightDb, { 1064.0f, 456.0f, 34.0f, 350.0f }, inputFresh);
+    drawPeakMeter(g, leftDb, { 1016.0f, 456.0f, 34.0f, 350.0f },
+                  inputAvailable, inputFresh);
+    drawPeakMeter(g, rightDb, { 1064.0f, 456.0f, 34.0f, 350.0f },
+                  inputAvailable, inputFresh);
 
     g.setColour(juce::Colour(mutedColour));
     g.setFont(juce::Font(juce::FontOptions(9.0f)));
-    g.drawText(inputFresh ? dbText(inputDb) : "—",
+    g.drawText(inputAvailable ? dbText(inputDb) : "—",
                1000, 815, 115, 22, juce::Justification::centred);
 
     drawElementList(g, selected);
@@ -704,10 +814,11 @@ void GainZero2AudioProcessorEditor::paint(juce::Graphics& g)
 
     g.setColour(juce::Colour(mutedColour));
     g.setFont(juce::Font(juce::FontOptions(11.0f)));
-    const auto statusText = !inputFresh ? "A aguardar sinal de áudio"
-        : mode == 1 && !targetFresh[static_cast<std::size_t>(selected)]
+    const auto statusText = !inputAvailable ? "A aguardar sinal de áudio"
+        : !inputFresh ? "PICOS RETIDOS  •  clique RESET PICOS para limpar"
+        : mode == 1 && !targetAvailable[static_cast<std::size_t>(selected)]
             ? "Ligue o Kick ao bus Sidechain para receber a referência"
-            : "Níveis visíveis  •  selecção destaca o elemento  •  alvos acompanham o Kick";
+            : "Peak Hold activo  •  luz verde = alvo encontrado";
     g.drawText(statusText, 360, 910, 700, 25,
                juce::Justification::centred);
 
@@ -748,6 +859,21 @@ void GainZero2AudioProcessorEditor::resized()
     setScaledBounds(sidechainButton, 284, 158, 226, 38);
     setScaledBounds(compareButton, 48, 226, 226, 30);
     setScaledBounds(focusButton, 284, 226, 226, 30);
+    setScaledBounds(resetButton, 1068, 902, 108, 31);
+    setScaledBounds(uiScaleBox, 1260, 66, 145, 28);
+
+    constexpr std::array<int, 9> scales {{ 65, 70, 75, 80, 90, 100, 110, 120, 125 }};
+    const auto currentScale = static_cast<float>(getWidth()) / designWidth * 100.0f;
+    int selectedId = 10; // CUSTOM
+    for (std::size_t i = 0; i < scales.size(); ++i)
+    {
+        if (std::abs(currentScale - static_cast<float>(scales[i])) < 0.6f)
+        {
+            selectedId = static_cast<int>(i) + 1;
+            break;
+        }
+    }
+    uiScaleBox.setSelectedId(selectedId, juce::dontSendNotification);
 }
 
 void GainZero2AudioProcessorEditor::mouseDown(const juce::MouseEvent& event)
@@ -772,5 +898,8 @@ void GainZero2AudioProcessorEditor::mouseDown(const juce::MouseEvent& event)
 void GainZero2AudioProcessorEditor::timerCallback()
 {
     refreshMeters();
+    targetPulsePhase += 0.10f;
+    if (targetPulsePhase >= juce::MathConstants<float>::twoPi)
+        targetPulsePhase -= juce::MathConstants<float>::twoPi;
     repaint();
 }
