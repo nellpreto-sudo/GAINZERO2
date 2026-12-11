@@ -11,6 +11,7 @@ if(MSVC)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>" CACHE STRING "" FORCE)
 endif()
 
+include(CTest)
 include(FetchContent)
 FetchContent_Declare(
     JUCE
@@ -57,4 +58,10 @@ target_link_libraries(GainZero2
 
 if(MSVC)
     target_compile_options(GainZero2 PRIVATE /utf-8)
+endif()
+
+if(BUILD_TESTING)
+    add_executable(GainZero2ModelTests Tests/GainZeroModelTests.cpp)
+    target_include_directories(GainZero2ModelTests PRIVATE Source)
+    add_test(NAME GainZero2ModelTests COMMAND GainZero2ModelTests)
 endif()
