@@ -3,9 +3,14 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <atomic>
 
+#include "GainZeroEngine.h"
+
 class GainZero2AudioProcessor final : public juce::AudioProcessor
 {
 public:
+    enum class Mode { ManualIntelligent = 0, Sidechain = 1 };
+    enum class View { CompareAll = 0, IndividualFocus = 1 };
+
     GainZero2AudioProcessor();
     ~GainZero2AudioProcessor() override = default;
 
@@ -32,10 +37,27 @@ public:
     void getStateInformation(juce::MemoryBlock& destData) override;
     void setStateInformation(const void* data, int sizeInBytes) override;
 
-    float getPeakLevel() const noexcept { return peakLevel.load(std::memory_order_relaxed); }
+    juce::AudioProcessorValueTreeState parameters;
+
+    float getInputPeakDbfs() const noexcept
+    {
+        return gainzero::peakToDbfs(inputPeak.load(std::memory_order_relaxed));
+    }
+
+    bool getReferencePeakDbfs(float& dbfs) const noexcept
+    {
+        if (!referenceAvailable.load(std::memory_order_acquire))
+            return false;
+        dbfs = gainzero::peakToDbfs(referencePeak.load(std::memory_order_relaxed));
+        return true;
+    }
+
+    static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
 private:
-    std::atomic<float> peakLevel { 0.0f };
+    std::atomic<float> inputPeak { 0.0f };
+    std::atomic<float> referencePeak { 0.0f };
+    std::atomic<bool> referenceAvailable { false };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(GainZero2AudioProcessor)
 };
