@@ -64,16 +64,13 @@ void drawPanel(juce::Graphics& g, juce::Rectangle<float> bounds,
 }
 
 void drawPill(juce::Graphics& g, juce::Rectangle<float> bounds,
-              const juce::String& text, juce::Colour colour, bool active)
+              juce::Colour colour, bool active)
 {
-    g.setColour(active ? colour.withAlpha(0.18f) : juce::Colour(0xff18222b));
+    g.setColour(active ? colour.withAlpha(0.14f) : juce::Colour(0xff18222b));
     g.fillRoundedRectangle(bounds, bounds.getHeight() * 0.5f);
     g.setColour(active ? colour : juce::Colour(0xff3d4a55));
     g.drawRoundedRectangle(bounds, bounds.getHeight() * 0.5f,
                            active ? 1.8f : 1.0f);
-    g.setColour(active ? colour : juce::Colour(textColour));
-    g.setFont(juce::Font(juce::FontOptions(13.0f, juce::Font::bold)));
-    g.drawText(text, bounds.toNearestInt(), juce::Justification::centred);
 }
 
 void drawPeakMeter(juce::Graphics& g, float db,
@@ -119,20 +116,17 @@ GainZero2AudioProcessorEditor::GainZero2AudioProcessorEditor(
     title.setJustificationType(juce::Justification::centredLeft);
     title.setFont(juce::Font(juce::FontOptions(42.0f, juce::Font::bold)));
     title.setColour(juce::Label::textColourId, juce::Colour(textColour));
-    addAndMakeVisible(title);
 
     subtitle.setText("TABELA DE MIX  •  PICO ALVO POR ELEMENTO",
                      juce::dontSendNotification);
     subtitle.setJustificationType(juce::Justification::centredLeft);
     subtitle.setFont(juce::Font(juce::FontOptions(12.0f, juce::Font::bold)));
     subtitle.setColour(juce::Label::textColourId, juce::Colour(mutedColour));
-    addAndMakeVisible(subtitle);
 
     byline.setText("by Nizzorhouxxy Beatz", juce::dontSendNotification);
     byline.setJustificationType(juce::Justification::centredRight);
     byline.setFont(juce::Font(juce::FontOptions(13.0f)));
     byline.setColour(juce::Label::textColourId, juce::Colour(textColour));
-    addAndMakeVisible(byline);
 
     referenceTitle.setText("KICK REFERÊNCIA (PICO)", juce::dontSendNotification);
     inputTitle.setText("PICO DO CANAL", juce::dontSendNotification);
@@ -140,14 +134,12 @@ GainZero2AudioProcessorEditor::GainZero2AudioProcessorEditor(
     {
         label->setFont(juce::Font(juce::FontOptions(12.0f, juce::Font::bold)));
         label->setColour(juce::Label::textColourId, juce::Colour(mutedColour));
-        addAndMakeVisible(*label);
     }
 
     for (auto* label : { &referenceValue, &inputValue })
     {
         label->setFont(juce::Font(juce::FontOptions(27.0f, juce::Font::bold)));
         label->setColour(juce::Label::textColourId, juce::Colour(greenColour));
-        addAndMakeVisible(*label);
     }
 
     elementLabel.setText("ELEMENTO A MEDIR", juce::dontSendNotification);
@@ -461,13 +453,13 @@ void GainZero2AudioProcessorEditor::paint(juce::Graphics& g)
     const auto mode = juce::roundToInt(parameterValue(processor, "mode"));
     const auto view = juce::roundToInt(parameterValue(processor, "view"));
     drawPill(g, { 48.0f, 158.0f, 226.0f, 38.0f },
-             "MANUAL INTELIGENTE", juce::Colour(greenColour), mode == 0);
+             juce::Colour(greenColour), mode == 0);
     drawPill(g, { 284.0f, 158.0f, 226.0f, 38.0f },
-             "SIDECHAIN", juce::Colour(cyanColour), mode == 1);
+             juce::Colour(cyanColour), mode == 1);
     drawPill(g, { 48.0f, 226.0f, 226.0f, 30.0f },
-             "COMPARAR TODOS", juce::Colour(greenColour), view == 0);
+             juce::Colour(greenColour), view == 0);
     drawPill(g, { 284.0f, 226.0f, 226.0f, 30.0f },
-             "FOCO INDIVIDUAL", juce::Colour(yellowColour), view == 1);
+             juce::Colour(yellowColour), view == 1);
 
     g.setColour(juce::Colour(mutedColour));
     g.setFont(juce::Font(juce::FontOptions(12.0f, juce::Font::bold)));
@@ -484,7 +476,7 @@ void GainZero2AudioProcessorEditor::paint(juce::Graphics& g)
     g.setColour(juce::Colour(greenColour));
     g.drawArc(902.0f, 169.0f, 70.0f, 70.0f,
               juce::MathConstants<float>::pi * 1.15f,
-              juce::MathConstants<float>::pi * 1.88f, true, 4.0f);
+              juce::MathConstants<float>::pi * 1.88f, 4.0f);
     g.drawLine(937.0f, 178.0f, 937.0f, 194.0f, 2.0f);
 
     g.setColour(juce::Colour(mutedColour));
@@ -540,6 +532,20 @@ void GainZero2AudioProcessorEditor::paint(juce::Graphics& g)
         const float barX = 262.0f;
         const float barWidth = 545.0f;
 
+        // Vertical dBFS grid: -36 to 0 dBFS in 6 dB steps.
+        for (int tick = 0; tick <= 6; ++tick)
+        {
+            const auto db = -36.0f + 6.0f * static_cast<float>(tick);
+            const auto x = barX + barWidth * dbPosition(db);
+            g.setColour(juce::Colour(0xff50606b).withAlpha(0.34f));
+            g.drawLine(x, 464.0f, x, 858.0f, 0.7f);
+            g.setColour(juce::Colour(mutedColour));
+            g.setFont(juce::Font(juce::FontOptions(8.0f)));
+            g.drawText(juce::String(static_cast<int>(db)),
+                       static_cast<int>(x - 17.0f), 449, 34, 14,
+                       juce::Justification::centred);
+        }
+
         for (std::size_t i = 0; i < gainzero::elementCount; ++i)
         {
             const int y = rowTop + static_cast<int>(i) * rowHeight;
@@ -573,9 +579,10 @@ void GainZero2AudioProcessorEditor::paint(juce::Graphics& g)
             {
                 const auto targetX = barX + barWidth * dbPosition(targetDb[i]);
                 g.setColour(colour.withAlpha(0.90f));
+                const float targetDashes[] { 4.0f, 3.0f };
                 g.drawDashedLine(juce::Line<float>(targetX, barY - 7.0f,
                                                    targetX, barY + 15.0f),
-                                 nullptr, 0, 1.6f);
+                                 targetDashes, 2, 1.6f);
             }
 
             if (peakFresh[i])
@@ -734,15 +741,6 @@ void GainZero2AudioProcessorEditor::resized()
                             juce::roundToInt(w * sx),
                             juce::roundToInt(h * sy));
     };
-
-    setScaledBounds(title, 55, 20, 285, 52);
-    setScaledBounds(subtitle, 58, 70, 600, 22);
-    setScaledBounds(byline, 1120, 30, 285, 25);
-
-    setScaledBounds(referenceTitle, 588, 142, 420, 20);
-    setScaledBounds(referenceValue, 590, 171, 285, 55);
-    setScaledBounds(inputTitle, 1078, 142, 310, 20);
-    setScaledBounds(inputValue, 1078, 176, 315, 50);
 
     setScaledBounds(elementLabel, 50, 289, 400, 18);
     setScaledBounds(elementBox, 50, 310, 565, 36);
