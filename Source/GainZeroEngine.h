@@ -11,6 +11,11 @@ namespace gainzero
 constexpr std::size_t referenceGroupCount = 16;
 constexpr std::size_t registryElementCount = 10;
 
+static_assert(std::atomic<float>::is_always_lock_free,
+              "GainZero2 requires lock-free atomic<float> support");
+static_assert(std::atomic<std::uint64_t>::is_always_lock_free,
+              "GainZero2 requires lock-free atomic<uint64_t> support");
+
 enum class RegistryMode : std::uint32_t
 {
     Manual = 0,
