@@ -41,7 +41,28 @@ public:
         return true;
     }
 
+    void publishElementPeak(std::uint32_t group, std::size_t element,
+                            float linearPeak) noexcept
+    {
+        if (group >= referenceGroupCount || element >= elementCountForRegistry)
+            return;
+        elementPeaks[group][element].store(sanitisePeak(linearPeak),
+                                            std::memory_order_relaxed);
+        elementValid[group][element].store(true, std::memory_order_release);
+    }
+
+    bool readElementPeak(std::uint32_t group, std::size_t element,
+                         float& linearPeak) const noexcept
+    {
+        if (group >= referenceGroupCount || element >= elementCountForRegistry
+            || !elementValid[group][element].load(std::memory_order_acquire))
+            return false;
+        linearPeak = elementPeaks[group][element].load(std::memory_order_relaxed);
+        return true;
+    }
+
 private:
+    static constexpr std::size_t elementCountForRegistry = 10;
     static float sanitisePeak(float value) noexcept
     {
         if (!std::isfinite(value) || value < 0.0f)
@@ -51,6 +72,10 @@ private:
 
     std::array<std::atomic<float>, referenceGroupCount> peaks {};
     std::array<std::atomic<bool>, referenceGroupCount> valid {};
+    std::array<std::array<std::atomic<float>, elementCountForRegistry>,
+               referenceGroupCount> elementPeaks {};
+    std::array<std::array<std::atomic<bool>, elementCountForRegistry>,
+               referenceGroupCount> elementValid {};
 };
 
 inline float peakToDbfs(float peak) noexcept
