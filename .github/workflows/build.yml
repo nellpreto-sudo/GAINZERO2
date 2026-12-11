@@ -20,7 +20,7 @@ jobs:
         include:
           - os: windows-latest
             name: Windows-x64
-          - os: macos-14
+          - os: macos-15
             name: macOS-universal
     runs-on: ${{ matrix.os }}
     steps:

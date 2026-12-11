@@ -40,6 +40,8 @@ GainZero2AudioProcessor::GainZero2AudioProcessor()
         .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       parameters(*this, nullptr, "GainZero2State", createParameterLayout())
 {
+    // Initialise the shared registry before any audio callback can run.
+    (void) gainzero::ReferenceBus::instance();
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout

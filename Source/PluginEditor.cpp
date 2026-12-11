@@ -242,7 +242,7 @@ void GainZero2AudioProcessorEditor::refreshMeters()
                        juce::dontSendNotification);
 
     const auto refTitle = mode == 0 ? "KICK REFERENCE   " : "SIDECHAIN KICK   ";
-    referenceMeter.setText(refTitle + (targetFresh[selected]
+    referenceMeter.setText(juce::String(refTitle) + (targetFresh[selected]
         ? dbText(gainzero::dbfsToLinear(targetDb[selected]
             - gainzero::getTargetOffsetDb(static_cast<gainzero::ElementId>(selected))))
         : "waiting for signal"), juce::dontSendNotification);
@@ -304,7 +304,7 @@ void GainZero2AudioProcessorEditor::paint(juce::Graphics& g)
         g.drawText("CURRENT", 689, headerY, 75, 18, juce::Justification::centredRight);
         g.drawText("DELTA", 775, headerY, 72, 18, juce::Justification::centredRight);
 
-        constexpr int rowHeight = 24;
+        constexpr int rowHeight = 22;
         const int firstY = 427;
         for (std::size_t i = 0; i < gainzero::elementCount; ++i)
         {
@@ -313,7 +313,7 @@ void GainZero2AudioProcessorEditor::paint(juce::Graphics& g)
             {
                 g.setColour(juce::Colour(0xff252c36));
                 g.fillRoundedRectangle(40.0f, static_cast<float>(y),
-                                       820.0f, 22.0f, 5.0f);
+                                       820.0f, 20.0f, 5.0f);
             }
 
             g.setColour(static_cast<int>(i) == selected
