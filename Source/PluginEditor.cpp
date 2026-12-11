@@ -134,6 +134,7 @@ void GainZero2AudioProcessorEditor::resetMeterHistory() noexcept
 {
     peakDb.fill(-100.0f);
     targetDb.fill(-100.0f);
+    referenceDb.fill(-100.0f);
     deviationDb.fill(0.0f);
     peakFresh.fill(false);
     targetFresh.fill(false);
@@ -221,15 +222,16 @@ void GainZero2AudioProcessorEditor::refreshMeters()
         targetFresh[i] = referenceFresh;
         if (referenceFresh)
         {
-            const auto referenceDb = gainzero::peakToDbfs(reference.linearPeak);
+            referenceDb[i] = gainzero::peakToDbfs(reference.linearPeak);
             const auto element = static_cast<gainzero::ElementId>(i);
             targetDb[i] = gainzero::calculateTargetDb(
-                referenceDb, gainzero::getTargetOffsetDb(element));
+                referenceDb[i], gainzero::getTargetOffsetDb(element));
             deviationDb[i] = peakFresh[i] ? peakDb[i] - targetDb[i] : 0.0f;
         }
         else
         {
             targetDb[i] = -100.0f;
+            referenceDb[i] = -100.0f;
             deviationDb[i] = 0.0f;
         }
     }
@@ -243,8 +245,7 @@ void GainZero2AudioProcessorEditor::refreshMeters()
 
     const auto refTitle = mode == 0 ? "KICK REFERENCE   " : "SIDECHAIN KICK   ";
     referenceMeter.setText(juce::String(refTitle) + (targetFresh[selected]
-        ? dbText(gainzero::dbfsToLinear(targetDb[selected]
-            - gainzero::getTargetOffsetDb(static_cast<gainzero::ElementId>(selected))))
+        ? dbText(referenceDb[selected])
         : "waiting for signal"), juce::dontSendNotification);
 }
 

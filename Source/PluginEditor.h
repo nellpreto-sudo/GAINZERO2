@@ -50,6 +50,7 @@ private:
 
     std::array<float, gainzero::elementCount> peakDb {};
     std::array<float, gainzero::elementCount> targetDb {};
+    std::array<float, gainzero::elementCount> referenceDb {};
     std::array<float, gainzero::elementCount> deviationDb {};
     std::array<bool, gainzero::elementCount> peakFresh {};
     std::array<bool, gainzero::elementCount> targetFresh {};
