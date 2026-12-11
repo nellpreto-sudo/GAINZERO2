@@ -10,12 +10,12 @@ int main()
 {
     using namespace gainzero;
 
-    static_CHECK(elementCount == 10, "Unexpected element count");
-    static_CHECK(getElementInfo(ElementId::Kick).id == ElementId::Kick,
+    static_assert(elementCount == 10, "Unexpected element count");
+    static_assert(getElementInfo(ElementId::Kick).id == ElementId::Kick,
                   "Kick must be the reference element");
-    static_CHECK(getTargetOffsetDb(ElementId::Kick) == 0.0f,
+    static_assert(getTargetOffsetDb(ElementId::Kick) == 0.0f,
                   "Kick must remain the zero-offset reference");
-    static_CHECK(getTargetOffsetDb(ElementId::Bass808) == -3.0f,
+    static_assert(getTargetOffsetDb(ElementId::Bass808) == -3.0f,
                   "Factory 808 offset changed unexpectedly");
 
     CHECK(getElementInfo(ElementId::LeadVocal).name[0] == 'L');
