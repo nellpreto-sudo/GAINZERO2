@@ -12,6 +12,12 @@ GainZero2 is a transparent JUCE 8 VST3 peak-reference and gain-staging assistant
 - **Transparent metering:** the main audio signal is measured and passed through without intentional gain, EQ, dynamics or other processing.
 - **Stale-data protection:** meter readings stop being presented as live after 1.2 seconds without a new audio update.
 - **State recall:** operation mode, view, element and reference group are stored by the DAW.
+- **Neon dashboard UI:** charcoal background, GAINZERO branding, green/cyan/magenta/yellow element colours, live comparison graph, stereo L/R meter and clickable element sidebar.
+- **Resizable editor:** maintains a 3:2 aspect ratio, with a default size of 1200 × 800, minimum 960 × 640 and maximum 1920 × 1280.
+
+## UI and window size
+
+The editor can be resized from the plugin window edge in a host that supports VST3 editor resizing. The 3:2 aspect ratio is preserved so the graph, dual peak meter and element list remain aligned. The element sidebar can be clicked directly to change the selected element; the Element selector dropdown remains available as well.
 
 ## Elements
 
