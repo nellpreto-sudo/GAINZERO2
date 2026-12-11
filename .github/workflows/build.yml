@@ -35,6 +35,12 @@ jobs:
         if: runner.os == 'macOS'
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
 
+      - name: Build model tests
+        run: cmake --build build --config Release --target GainZero2ModelTests --parallel 2
+
+      - name: Run model tests
+        run: ctest --test-dir build -C Release --output-on-failure
+
       - name: Build VST3
         run: cmake --build build --config Release --target GainZero2_VST3 --parallel 2
 
