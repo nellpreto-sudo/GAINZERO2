@@ -95,6 +95,9 @@ void GainZero2AudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
     const auto selectedElement = static_cast<int>(readParameter(parameters, elementId));
     const auto group = static_cast<std::uint32_t>(
         juce::jlimit(1, 16, juce::roundToInt(readParameter(parameters, groupId))) - 1);
+    if (selectedElement >= 0 && selectedElement < static_cast<int>(gainzero::elementCount))
+        gainzero::ReferenceBus::instance().publishElementPeak(
+            group, static_cast<std::size_t>(selectedElement), mainPeak);
 
     if (selectedMode == static_cast<int>(Mode::ManualIntelligent))
     {
